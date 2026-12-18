@@ -1,0 +1,47 @@
+{
+  "name": "shipnow-backend",
+  "version": "1.0.0",
+  "description": "ShipNow - API REST para gestión de envíos, tracking, entregas y usuarios",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "cross-env NODE_ENV=development nodemon src/server.js",
+    "test": "cross-env NODE_ENV=test mocha",
+    "docker:build": "docker build -t shipnow-api .",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down"
+  },
+  "keywords": [
+    "express",
+    "mongodb",
+    "shipping",
+    "api"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@faker-js/faker": "^10.6.0",
+    "bcryptjs": "^3.0.3",
+    "compression": "^1.8.2",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "mongoose": "^9.13.2",
+    "multer": "^2.5.0",
+    "swagger-ui-express": "^5.0.1",
+    "winston": "^3.19.0"
+  },
+  "devDependencies": {
+    "chai": "^6.3.0",
+    "cross-env": "^10.1.0",
+    "mocha": "^12.0.3",
+    "mongodb-memory-server": "^11.4.0",
+    "nodemon": "^3.1.14",
+    "supertest": "^7.3.2"
+  }
+}

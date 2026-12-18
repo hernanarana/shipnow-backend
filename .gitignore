@@ -1,0 +1,32 @@
+# Dependencias
+node_modules/
+
+# Variables de entorno reales (sí se versiona .env.example)
+.env
+.env.*
+!.env.example
+
+# Logs generados por Winston
+logs/
+*.log
+
+# Archivos subidos localmente (se conservan solo las carpetas)
+uploads/**
+!uploads/
+!uploads/documents/
+!uploads/receipts/
+!uploads/proofs/
+!uploads/**/.gitkeep
+
+# Coverage y temporales
+coverage/
+.nyc_output/
+tmp/
+.tmp/
+*.tmp
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
