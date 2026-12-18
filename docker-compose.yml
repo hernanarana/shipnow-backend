@@ -1,0 +1,53 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: shipnow-mongo
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    # Para conectarte desde tu máquina (Compass, mongosh), descomentá:
+    # ports:
+    #   - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: shipnow-api:latest
+    container_name: shipnow-api
+    restart: unless-stopped
+    # La API no arranca hasta que MongoDB responde al healthcheck.
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8080}:8080"
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 8080
+      MONGO_URI: mongodb://mongo:27017/shipnow
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-5}
+      MAX_FILES_PER_UPLOAD: ${MAX_FILES_PER_UPLOAD:-5}
+      PAGINATION_MAX_LIMIT: ${PAGINATION_MAX_LIMIT:-50}
+      MOCKS_MAX_QTY: ${MOCKS_MAX_QTY:-500}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      ENABLE_SWAGGER: ${ENABLE_SWAGGER:-true}
+      # Habilitados por defecto para poder revisar mocks y loggerTest en el entorno controlado.
+      # En un despliegue real: ENABLE_INTERNAL_ENDPOINTS=false o definir INTERNAL_API_KEY.
+      ENABLE_INTERNAL_ENDPOINTS: ${ENABLE_INTERNAL_ENDPOINTS:-true}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-}
+    volumes:
+      - api-logs:/app/logs
+      - api-uploads:/app/uploads
+
+volumes:
+  mongo-data:
+  api-logs:
+  api-uploads:
