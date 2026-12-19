@@ -19,13 +19,16 @@ const toAppError = (err) => {
   }
   // se cayo o no responde mongo (el nombre del error cambia segun el driver)
   if (
-    /ServerSelection|Network|Topology/i.test(err?.name ?? '') ||
-    /ECONNREFUSED|buffering timed out|topology/i.test(err?.message ?? '')
+    /ServerSelection|Network|Topology|NotConnected|ClientClosed/i.test(err?.name ?? '') ||
+    /ECONNREFUSED|buffering timed out|topology|not connected|client was closed/i.test(err?.message ?? '')
   ) {
     return new AppError('DATABASE_UNAVAILABLE');
   }
   if (err?.type === 'entity.parse.failed') return new AppError('INVALID_JSON');
   if (err?.type === 'entity.too.large') return new AppError('PAYLOAD_TOO_LARGE');
+
+  // si no se reconocio el error pero la base no esta conectada, casi seguro viene de ahi
+  if (mongoose.connection.readyState !== 1) return new AppError('DATABASE_UNAVAILABLE');
 
   const internal = new AppError('INTERNAL_ERROR', config.isDev ? err?.message : undefined);
   internal.unexpected = true;
