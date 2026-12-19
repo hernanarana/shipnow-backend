@@ -1,4 +1,5 @@
 import express from 'express';
+import { setupSwagger } from './docs/swagger.js';
 import { errorHandler, notFound } from './middlewares/errorHandler.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import deliveriesRouter from './routes/deliveries.router.js';
@@ -19,6 +20,8 @@ app.use('/api/orders', ordersRouter);
 app.use('/api/deliveries', deliveriesRouter);
 app.use('/api/mocks', mocksRouter);
 app.use('/api/loggerTest', loggerRouter);
+
+setupSwagger(app);
 
 app.use(notFound);
 app.use(errorHandler);
