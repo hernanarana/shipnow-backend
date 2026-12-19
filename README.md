@@ -1,6 +1,8 @@
-# ShipNow - Pre-entrega Módulo 4
+# ShipNow - Pre-entrega Módulo 5
 
-API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado y, en esta entrega, logging con Winston.
+API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado, logging con Winston y, en esta entrega, documentación con Swagger.
+
+**Documentación interactiva: http://localhost:8080/api/docs** (con el servidor levantado)
 
 ## Cómo correrlo
 
@@ -44,6 +46,7 @@ src/
   services/      lógica de negocio y validaciones
   repositories/  únicas que usan Mongoose
   models/        schemas
+  docs/          documentación Swagger (separada de las rutas)
   mocks/         generadores de datos falsos (usa faker y las constantes)
   errors/        diccionario de errores y errores personalizados
   middlewares/   middleware global de errores y log de cada request
@@ -93,7 +96,7 @@ curl "http://localhost:8080/api/mocks/users?qty=2"
 
 ### Carga de datos de prueba en MongoDB
 
-`POST /api/mocks/seed?type=...&qty=...` inserta los registros en la base. `qty` va de 1 a 200 (por defecto 10).
+`POST /api/mocks/seed?type=...&qty=...` inserta los registros en la base (también se puede mandar `{ "type": "users", "qty": 10 }` en el body). `qty` va de 1 a 200 (por defecto 10).
 
 | type | Qué inserta |
 |---|---|
@@ -284,6 +287,51 @@ Es un endpoint interno (no es parte del negocio) que tira un log de cada nivel. 
 
 Para ver los otros logs en acción: crear un pedido, llamar a `/api/mocks/users?qty=-1`, pedir una ruta que no existe, o arrancar sin `MONGODB_URI`.
 
+## Documentación con Swagger
+
+Con el servidor levantado (`npm run dev`), la documentación está en:
+
+- **http://localhost:8080/api/docs**: Swagger UI, para leer y probar cada endpoint desde el navegador ("Try it out").
+- **http://localhost:8080/api/docs.json**: la especificación OpenAPI en JSON (sirve para importarla en Postman, por ejemplo).
+
+Si se cambia `PORT` en el `.env`, cambia también el puerto de estas URLs.
+
+### Cómo está organizada
+
+La configuración de Swagger está separada de las rutas, en `src/docs/`:
+
+```
+src/docs/
+  swagger.js       info general, servidor, tags y montaje en /api/docs
+  components.js    schemas reutilizables y helpers para respuestas
+  paths/           un archivo por módulo: users, products, orders, deliveries, mocks, logger
+```
+
+En `app.js` solo se llama a `setupSwagger(app)`. Los valores permitidos (roles, estados, prioridades, códigos de error) salen de las mismas constantes y del mismo diccionario de errores que usa la API, así la documentación no queda desactualizada.
+
+### Qué está documentado
+
+| Tag | Endpoints |
+|---|---|
+| **Users** | listar, crear, ver, editar y dar de baja usuarios |
+| **Products** | listar, crear, ver, editar y borrar productos |
+| **Orders** | listar, crear, ver y cambiar el estado de pedidos |
+| **Deliveries** | listar entregas |
+| **Mocks** | usuarios, repartidores, pedidos y dataset simulados; carga de datos de prueba (`/seed`) |
+| **Logger** | `/api/loggerTest`, aclarado como herramienta interna de validación, no como funcionalidad del negocio |
+
+Cada endpoint tiene método, ruta, descripción, parámetros, body (si lleva), la respuesta exitosa y cada error que puede devolver, con un ejemplo por código.
+
+Schemas reutilizables: `User`, `Product`, `Order`, `OrderItem`, `Delivery`, `SuccessResponse`, `PaginatedResponse`, `ErrorResponse`, además de los de entrada (`UserInput`, `ProductInput`, `OrderInput`, etc.) y los de mocks y logger.
+
+### Aclaraciones para probar
+
+- La API no tiene autenticación por ahora, así que no hay que mandar ningún token.
+- Para tener datos con los que probar: en **Mocks**, ejecutar `POST /api/mocks/seed` con `{ "type": "all", "qty": 10 }`. Después, en **Users** y **Products** se pueden copiar ids para crear pedidos.
+- Para crear un pedido hace falta un usuario con rol `user` y productos con stock.
+- `POST /api/mocks/seed` acepta `type` y `qty` en el body o como query.
+- Cualquier ruta que no exista responde `404 ROUTE_NOT_FOUND`.
+
 ## Otros endpoints
 
 | Método | Ruta | Descripción |
@@ -304,6 +352,7 @@ Para ver los otros logs en acción: crear un pedido, llamar a `/api/mocks/users?
 | PATCH | `/api/orders/:oid/status` | cambiar el estado (`{ "status": "preparing" }`); solo se permiten los pasos válidos |
 | GET | `/api/deliveries` | entregas con su pedido y repartidor (`?status=`) |
 | GET | `/api/loggerTest` | prueba de todos los niveles de log |
+| GET | `/api/docs` | documentación Swagger |
 
 Ejemplo de producto:
 
