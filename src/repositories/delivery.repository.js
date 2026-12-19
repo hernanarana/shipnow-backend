@@ -1,0 +1,24 @@
+import { DeliveryModel } from '../models/delivery.model.js';
+
+class DeliveryRepository {
+  async getAll({ filter = {}, page = 1, limit = 10 } = {}) {
+    const [docs, total] = await Promise.all([
+      DeliveryModel.find(filter)
+        .populate('order', 'code status priority')
+        .populate('courier', 'first_name last_name email role')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      DeliveryModel.countDocuments(filter),
+    ]);
+    return { docs, total, page, limit, totalPages: Math.max(Math.ceil(total / limit), 1) };
+  }
+
+  async insertMany(deliveries) {
+    const docs = await DeliveryModel.insertMany(deliveries);
+    return docs.length;
+  }
+}
+
+export const deliveryRepository = new DeliveryRepository();

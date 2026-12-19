@@ -35,6 +35,16 @@ class UserRepository {
     return UserModel.findOneAndUpdate({ _id: id, active: true }, { $set: data }, { returnDocument: 'after', runValidators: true }).lean();
   }
 
+  async insertMany(users) {
+    const docs = await UserModel.insertMany(users);
+    return docs.length;
+  }
+
+  // solo los ids, para armar relaciones en los mocks
+  getIdsByRole(role, limit = 500) {
+    return UserModel.find({ role, active: true }).select('_id').limit(limit).lean();
+  }
+
   // baja logica
   deactivate(id) {
     return this.update(id, { active: false });
