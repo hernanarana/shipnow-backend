@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { config } from '../config/env.config.js';
+import { logger } from '../config/logger.js';
 import { AppError, RouteNotFoundError } from '../errors/index.js';
 
 // cualquier error (propio, de mongoose o de express) termina siendo un AppError
@@ -37,7 +38,13 @@ export const notFound = (req, _res, next) => next(new RouteNotFoundError(req.met
 export const errorHandler = (err, req, res, next) => {
   const error = toAppError(err);
 
-  if (error.statusCode >= 500) console.error(`[${error.code}]`, err);
+  // errores esperados (del negocio) -> warning; errores del servidor -> error con el stack
+  const where = `${req.method} ${req.originalUrl}`;
+  if (error.statusCode >= 500) {
+    logger.error(`${error.code} en ${where}: ${err?.message ?? error.message}`, { stack: err?.stack });
+  } else {
+    logger.warning(`${error.code} en ${where}: ${error.message}`);
+  }
 
   res.status(error.statusCode).json({
     status: 'error',
