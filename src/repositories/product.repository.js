@@ -39,6 +39,15 @@ class ProductRepository {
     return ProductModel.findByIdAndUpdate(id, { $set: data }, { returnDocument: 'after', runValidators: true }).lean();
   }
 
+  // descuenta solo si alcanza el stock (evita quedar en negativo si llegan dos pedidos juntos)
+  decrementStock(id, qty) {
+    return ProductModel.findOneAndUpdate(
+      { _id: id, stock: { $gte: qty } },
+      { $inc: { stock: -qty } },
+      { returnDocument: 'after' },
+    ).lean();
+  }
+
   delete(id) {
     return ProductModel.findByIdAndDelete(id).lean();
   }

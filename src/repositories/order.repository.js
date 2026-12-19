@@ -26,6 +26,11 @@ class OrderRepository {
     return OrderModel.findOneAndUpdate({ _id: id, status: from }, { $set: { status: to } }, { returnDocument: 'after' }).lean();
   }
 
+  async create(data) {
+    const order = await OrderModel.create(data);
+    return order.toObject();
+  }
+
   async insertMany(orders) {
     const docs = await OrderModel.insertMany(orders);
     return docs.length;
