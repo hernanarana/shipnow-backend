@@ -1,6 +1,6 @@
-# ShipNow - Pre-entrega Módulo 3
+# ShipNow - Pre-entrega Módulo 4
 
-API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking para generar datos de prueba y, en esta entrega, un manejo de errores centralizado.
+API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado y, en esta entrega, logging con Winston.
 
 ## Cómo correrlo
 
@@ -17,6 +17,9 @@ Completar el `.env`:
 PORT=8080
 MONGODB_URI=mongodb://localhost:27017/shipnow
 NODE_ENV=development
+# opcionales
+LOG_LEVEL=
+LOG_DIR=logs
 ```
 
 ```bash
@@ -24,17 +27,17 @@ npm run dev    # con nodemon
 npm start      # normal
 ```
 
-Si falta alguna de las tres variables (o `NODE_ENV`/`PORT` tienen un valor inválido), la app no arranca y muestra cuál falta, por ejemplo:
+Si falta alguna de las tres variables obligatorias (o alguna tiene un valor inválido), la app no arranca y lo registra como `fatal`, por ejemplo:
 
 ```
-Error: Faltan variables de entorno obligatorias: MONGODB_URI. Copiá .env.example a .env y completalas.
+2026-12-19 18:52:05 [fatal]   Configuración inválida, la app no arranca: Faltan variables de entorno obligatorias: MONGODB_URI. Copiá .env.example a .env y completalas.
 ```
 
 ## Estructura
 
 ```
 src/
-  config/        env.config.js (lee y valida el .env) y db.js
+  config/        env.config.js (lee y valida el .env), logger.js (Winston) y db.js
   constants/     roles, estados de producto, pedido y entrega, prioridades
   routes/        solo conectan la URL con el controller
   controllers/   manejan req/res y el status code
@@ -43,7 +46,7 @@ src/
   models/        schemas
   mocks/         generadores de datos falsos (usa faker y las constantes)
   errors/        diccionario de errores y errores personalizados
-  middlewares/   middleware global de errores
+  middlewares/   middleware global de errores y log de cada request
   utils/         validaciones comunes
 ```
 
@@ -211,6 +214,76 @@ curl -i -X POST "http://localhost:8080/api/mocks/seed?type=orders&qty=5"     # c
 
 Para probar una **falla durante la carga en MongoDB**: levantar la API, apagar Mongo y llamar a `POST /api/mocks/seed?qty=5`. En vez de colgarse o tirar un error genérico, responde `500 MOCK_INSERT_FAILED` indicando qué colección falló.
 
+## Logs (Winston)
+
+Los `console.log` sueltos se reemplazaron por un logger centralizado con **Winston**, configurado en un solo lugar (`src/config/logger.js`). Desde cualquier archivo se usa igual:
+
+```js
+import { logger } from '../config/logger.js';
+logger.info('Pedido creado');
+```
+
+### Niveles
+
+De más grave a menos grave:
+
+| Nivel | Para qué lo uso |
+|---|---|
+| `fatal` | la app no puede seguir: configuración inválida, no conecta a MongoDB al arrancar, excepción no capturada |
+| `error` | errores inesperados del servidor (500), falla al cargar mocks, base caída |
+| `warning` | errores esperados del negocio (datos inválidos, no encontrado, estado inválido, ruta inexistente, cantidad de mocks inválida), pedido sin repartidor, producto sin stock |
+| `info` | servidor iniciado, conexión a MongoDB, usuarios/productos/pedidos creados, cambios de estado, carga de mocks |
+| `http` | cada request: método, ruta, status y cuánto tardó |
+| `debug` | detalle para desarrollo (por ejemplo, mocks generados sin guardar) |
+
+El formato es siempre `fecha hora [nivel] mensaje`:
+
+```
+2026-12-19 18:52:05 [info]    Servidor ShipNow escuchando en el puerto 8080 [development]
+2026-12-19 18:52:05 [info]    Conexión a MongoDB establecida (base: shipnow)
+2026-12-19 18:53:10 [info]    Pedido PED-3F9A1C2B creado para ana@mail.com (total $4500, prioridad normal)
+2026-12-19 18:53:10 [warning] Pedido PED-3F9A1C2B sin repartidor asignado
+2026-12-19 18:54:02 [warning] ORDER_NOT_FOUND en GET /api/orders/665f...: No existe un pedido con id 665f...
+```
+
+### Integración con el manejo de errores
+
+El middleware global de errores (`src/middlewares/errorHandler.js`) sigue respondiendo igual al cliente, pero ahora además registra cada error: los esperados como `warning` y los inesperados como `error` con el stack. Las fallas al arrancar (configuración o MongoDB) se registran como `fatal`.
+
+### Según el entorno
+
+| | development | production |
+|---|---|---|
+| Nivel mínimo | `debug` (se ve todo) | `info` (no se registran `http` ni `debug`) |
+| Consola | con colores | sin colores |
+
+Se puede cambiar con `LOG_LEVEL` en el `.env`.
+
+### Archivos y rotación
+
+Se guardan en la carpeta `logs/` (o la que diga `LOG_DIR`):
+
+- `logs/error.log`: **solo `error` y `fatal`**. Cuando llega a 5 MB rota y se guardan los últimos 5 archivos.
+- `logs/combined-AAAA-MM-DD.log`: todo desde el nivel activo, **un archivo por día**. Se guardan los últimos 14 días y ninguno pasa de 10 MB (con `winston-daily-rotate-file`).
+
+### Qué se ignora en Git
+
+En el `.gitignore` están `logs/*` y `*.log`: los archivos que genera la app no se suben. Solo se versiona `logs/.gitkeep` para que la carpeta exista.
+
+### Probar el logger
+
+```bash
+curl http://localhost:8080/api/loggerTest
+```
+
+Es un endpoint interno (no es parte del negocio) que tira un log de cada nivel. Después se puede ver:
+
+- en la consola, los 6 niveles (en development);
+- en `logs/error.log`, solo las líneas `error` y `fatal`;
+- en `logs/combined-<fecha>.log`, todas.
+
+Para ver los otros logs en acción: crear un pedido, llamar a `/api/mocks/users?qty=-1`, pedir una ruta que no existe, o arrancar sin `MONGODB_URI`.
+
 ## Otros endpoints
 
 | Método | Ruta | Descripción |
@@ -226,14 +299,27 @@ Para probar una **falla durante la carga en MongoDB**: levantar la API, apagar M
 | PUT | `/api/users/:uid` | editar usuario |
 | DELETE | `/api/users/:uid` | dar de baja (baja lógica) |
 | GET | `/api/orders` | pedidos (`?status=`, `?priority=`) |
+| POST | `/api/orders` | crear pedido (descuenta stock y crea la entrega pendiente) |
 | GET | `/api/orders/:oid` | un pedido |
 | PATCH | `/api/orders/:oid/status` | cambiar el estado (`{ "status": "preparing" }`); solo se permiten los pasos válidos |
 | GET | `/api/deliveries` | entregas con su pedido y repartidor (`?status=`) |
+| GET | `/api/loggerTest` | prueba de todos los niveles de log |
 
 Ejemplo de producto:
 
 ```json
 { "title": "Caja mediana", "code": "CAJ-002", "price": 1500, "stock": 40, "weightKg": 0.3, "category": "packaging" }
+```
+
+Ejemplo de pedido (el cliente tiene que tener rol `user`):
+
+```json
+{
+  "customerId": "<id de usuario>",
+  "items": [{ "productId": "<id de producto>", "quantity": 2 }],
+  "priority": "high",
+  "shippingAddress": { "street": "Av. Siempreviva 742", "city": "Rosario", "postalCode": "2000" }
+}
 ```
 
 Ejemplo de usuario:
