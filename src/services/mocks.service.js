@@ -5,18 +5,36 @@ import { generateDelivery, generateOrder, generateUser } from '../mocks/generato
 import { deliveryRepository } from '../repositories/delivery.repository.js';
 import { orderRepository } from '../repositories/order.repository.js';
 import { userRepository } from '../repositories/user.repository.js';
-import { ValidationError } from '../utils/errors.js';
+import {
+  InvalidMockQuantityError,
+  InvalidMockTypeError,
+  MockDependencyError,
+  MockInsertError,
+  ValidationError,
+} from '../errors/index.js';
 
 const ROLES = Object.values(USER_ROLES);
 const TYPES = [...Object.values(MOCK_TYPES), 'all'];
 
 const parseQty = (value) => {
   if (value === undefined || value === '') return MOCKS.DEFAULT_QTY;
+  const details = { value, min: 1, max: MOCKS.MAX_QTY };
   const qty = Number(value);
-  if (!Number.isInteger(qty) || qty < 1 || qty > MOCKS.MAX_QTY) {
-    throw new ValidationError(`qty tiene que ser un entero entre 1 y ${MOCKS.MAX_QTY}`);
-  }
+  if (Number.isNaN(qty)) throw new InvalidMockQuantityError(`qty tiene que ser un número y llegó "${value}"`, details);
+  if (qty < 0) throw new InvalidMockQuantityError('qty no puede ser negativo', details);
+  if (!Number.isInteger(qty)) throw new InvalidMockQuantityError('qty tiene que ser un número entero', details);
+  if (qty === 0) throw new InvalidMockQuantityError('qty tiene que ser al menos 1', details);
+  if (qty > MOCKS.MAX_QTY) throw new InvalidMockQuantityError(`qty no puede ser mayor a ${MOCKS.MAX_QTY}`, details);
   return qty;
+};
+
+// si mongo falla al guardar, devuelvo un error controlado en vez de un 500 generico
+const safeInsert = async (collection, fn) => {
+  try {
+    return await fn();
+  } catch (err) {
+    throw new MockInsertError(collection, err.message);
+  }
 };
 
 const pickIds = (docs) => docs.map((d) => d._id);
@@ -39,7 +57,9 @@ const buildDataset = (qty, password) => {
 
 export const mocksService = {
   mockUsers({ qty, role } = {}) {
-    if (role !== undefined && !ROLES.includes(role)) throw new ValidationError(`role tiene que ser: ${ROLES.join(', ')}`);
+    if (role !== undefined && !ROLES.includes(role)) {
+      throw new ValidationError(`role tiene que ser: ${ROLES.join(', ')}`, { field: 'role', value: role });
+    }
     return Array.from({ length: parseQty(qty) }, (_, i) => generateUser({ role: role ?? randomCustomerRole(i) }));
   },
 
@@ -58,18 +78,21 @@ export const mocksService = {
   },
 
   async seed({ type = MOCK_TYPES.USERS, qty } = {}) {
-    if (!TYPES.includes(type)) throw new ValidationError(`type tiene que ser: ${TYPES.join(', ')}`);
+    if (!TYPES.includes(type)) throw new InvalidMockTypeError(type, TYPES);
     const n = parseQty(qty);
     const password = await bcrypt.hash(MOCKS.PASSWORD, config.bcryptRounds);
 
     if (type === MOCK_TYPES.USERS) {
       const users = Array.from({ length: n }, (_, i) => generateUser({ role: randomCustomerRole(i), password }));
-      return { insertados: await userRepository.insertMany(users), coleccion: 'users' };
+      return { insertados: await safeInsert('users', () => userRepository.insertMany(users)), coleccion: 'users' };
     }
 
     if (type === MOCK_TYPES.COURIERS) {
       const couriers = Array.from({ length: n }, () => generateUser({ role: USER_ROLES.COURIER, password }));
-      return { insertados: await userRepository.insertMany(couriers), coleccion: 'users (couriers)' };
+      return {
+        insertados: await safeInsert('couriers', () => userRepository.insertMany(couriers)),
+        coleccion: 'users (couriers)',
+      };
     }
 
     if (type === MOCK_TYPES.ORDERS) {
@@ -79,21 +102,21 @@ export const mocksService = {
         userRepository.getIdsByRole(USER_ROLES.COURIER),
       ]);
       if (!customers.length || !couriers.length) {
-        throw new ValidationError('Para generar pedidos primero cargá usuarios (type=users) y repartidores (type=couriers)');
+        throw new MockDependencyError('Para generar pedidos primero cargá usuarios (type=users) y repartidores (type=couriers)');
       }
       const customerIds = pickIds(customers);
       const orders = Array.from({ length: n }, (_, i) => generateOrder(customerIds[i % customerIds.length]));
       const deliveries = orders.map((o) => generateDelivery(o, pickIds(couriers)));
-      const insertados = await orderRepository.insertMany(orders);
-      const entregas = await deliveryRepository.insertMany(deliveries);
+      const insertados = await safeInsert('orders', () => orderRepository.insertMany(orders));
+      const entregas = await safeInsert('deliveries', () => deliveryRepository.insertMany(deliveries));
       return { insertados, coleccion: 'orders', entregas };
     }
 
     // all: un set completo de una
     const { customers, couriers, orders, deliveries } = buildDataset(n, password);
-    const users = await userRepository.insertMany([...customers, ...couriers]);
-    const insertedOrders = await orderRepository.insertMany(orders);
-    const insertedDeliveries = await deliveryRepository.insertMany(deliveries);
+    const users = await safeInsert('users', () => userRepository.insertMany([...customers, ...couriers]));
+    const insertedOrders = await safeInsert('orders', () => orderRepository.insertMany(orders));
+    const insertedDeliveries = await safeInsert('deliveries', () => deliveryRepository.insertMany(deliveries));
     return {
       insertados: { users, orders: insertedOrders, deliveries: insertedDeliveries },
       coleccion: 'all',
