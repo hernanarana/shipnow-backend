@@ -41,6 +41,15 @@ export const DELIVERY_STATUS = Object.freeze({
   FAILED: 'failed',
 });
 
+// a que estado puede pasar cada pedido
+export const ORDER_TRANSITIONS = Object.freeze({
+  [ORDER_STATUS.PENDING]: [ORDER_STATUS.PREPARING, ORDER_STATUS.CANCELLED],
+  [ORDER_STATUS.PREPARING]: [ORDER_STATUS.IN_TRANSIT, ORDER_STATUS.CANCELLED],
+  [ORDER_STATUS.IN_TRANSIT]: [ORDER_STATUS.DELIVERED],
+  [ORDER_STATUS.DELIVERED]: [],
+  [ORDER_STATUS.CANCELLED]: [],
+});
+
 // que estado de entrega corresponde a cada estado de pedido (lo uso en los mocks)
 export const DELIVERY_STATUS_BY_ORDER = Object.freeze({
   [ORDER_STATUS.PENDING]: DELIVERY_STATUS.PENDING,

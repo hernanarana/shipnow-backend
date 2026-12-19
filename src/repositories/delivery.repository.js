@@ -15,6 +15,10 @@ class DeliveryRepository {
     return { docs, total, page, limit, totalPages: Math.max(Math.ceil(total / limit), 1) };
   }
 
+  updateStatusByOrder(orderId, status, extra = {}) {
+    return DeliveryModel.findOneAndUpdate({ order: orderId }, { $set: { status, ...extra } }, { returnDocument: 'after' }).lean();
+  }
+
   async insertMany(deliveries) {
     const docs = await DeliveryModel.insertMany(deliveries);
     return docs.length;

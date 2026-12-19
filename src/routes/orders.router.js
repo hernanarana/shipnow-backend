@@ -5,5 +5,6 @@ const router = Router();
 
 router.get('/', ordersController.list);
 router.get('/:oid', ordersController.getById);
+router.patch('/:oid/status', ordersController.changeStatus);
 
 export default router;

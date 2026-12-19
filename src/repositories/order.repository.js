@@ -21,6 +21,11 @@ class OrderRepository {
     return OrderModel.findById(id).populate('customer', 'first_name last_name email').lean();
   }
 
+  // solo cambia si el pedido sigue en el estado que se leyo
+  updateStatus(id, from, to) {
+    return OrderModel.findOneAndUpdate({ _id: id, status: from }, { $set: { status: to } }, { returnDocument: 'after' }).lean();
+  }
+
   async insertMany(orders) {
     const docs = await OrderModel.insertMany(orders);
     return docs.length;
