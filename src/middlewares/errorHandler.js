@@ -1,24 +1,53 @@
 import mongoose from 'mongoose';
 import { config } from '../config/env.config.js';
-import { AppError } from '../utils/errors.js';
+import { AppError, RouteNotFoundError } from '../errors/index.js';
 
-export const notFound = (req, res) => {
-  res.status(404).json({ status: 'error', error: `Ruta ${req.method} ${req.originalUrl} no encontrada` });
+// cualquier error (propio, de mongoose o de express) termina siendo un AppError
+const toAppError = (err) => {
+  if (err instanceof AppError) return err;
+
+  if (err instanceof mongoose.Error.ValidationError) {
+    const details = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));
+    return new AppError('VALIDATION_ERROR', undefined, details);
+  }
+  if (err instanceof mongoose.Error.CastError) {
+    return new AppError('INVALID_ID', `Valor inválido para "${err.path}"`, { field: err.path, value: err.value });
+  }
+  if (err?.code === 11000) {
+    return new AppError('DUPLICATE_KEY', undefined, { fields: Object.keys(err.keyValue ?? {}) });
+  }
+  if (
+    err?.name === 'MongooseServerSelectionError' ||
+    err?.name === 'MongoNetworkError' ||
+    /buffering timed out/i.test(err?.message ?? '')
+  ) {
+    return new AppError('DATABASE_UNAVAILABLE');
+  }
+  if (err?.type === 'entity.parse.failed') return new AppError('INVALID_JSON');
+  if (err?.type === 'entity.too.large') return new AppError('PAYLOAD_TOO_LARGE');
+
+  const internal = new AppError('INTERNAL_ERROR', config.isDev ? err?.message : undefined);
+  internal.unexpected = true;
+  return internal;
 };
 
+export const notFound = (req, _res, next) => next(new RouteNotFoundError(req.method, req.originalUrl));
+
+// unico lugar donde se arma la respuesta de error
 export const errorHandler = (err, req, res, next) => {
-  let status = err instanceof AppError ? err.statusCode : 500;
-  let message = err.message;
+  const error = toAppError(err);
 
-  if (err instanceof mongoose.Error.ValidationError || err instanceof mongoose.Error.CastError) status = 400;
-  if (err?.type === 'entity.parse.failed') {
-    status = 400;
-    message = 'El body no es un JSON válido';
-  }
-  if (status === 500) {
-    console.error(err);
-    if (!config.isDev) message = 'Error interno del servidor';
-  }
+  if (error.statusCode >= 500) console.error(`[${error.code}]`, err);
 
-  res.status(status).json({ status: 'error', error: message, ...(err.details && { details: err.details }) });
+  res.status(error.statusCode).json({
+    status: 'error',
+    error: {
+      code: error.code,
+      message: error.message,
+      ...(error.details !== undefined && { details: error.details }),
+    },
+    method: req.method,
+    path: req.originalUrl,
+    timestamp: new Date().toISOString(),
+  });
 };
