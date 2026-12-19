@@ -16,10 +16,10 @@ const toAppError = (err) => {
   if (err?.code === 11000) {
     return new AppError('DUPLICATE_KEY', undefined, { fields: Object.keys(err.keyValue ?? {}) });
   }
+  // se cayo o no responde mongo (el nombre del error cambia segun el driver)
   if (
-    err?.name === 'MongooseServerSelectionError' ||
-    err?.name === 'MongoNetworkError' ||
-    /buffering timed out/i.test(err?.message ?? '')
+    /ServerSelection|Network|Topology/i.test(err?.name ?? '') ||
+    /ECONNREFUSED|buffering timed out|topology/i.test(err?.message ?? '')
   ) {
     return new AppError('DATABASE_UNAVAILABLE');
   }
