@@ -1,0 +1,103 @@
+import bcrypt from 'bcryptjs';
+import { config } from '../config/env.config.js';
+import { MOCKS, MOCK_TYPES, USER_ROLES } from '../constants/index.js';
+import { generateDelivery, generateOrder, generateUser } from '../mocks/generators.js';
+import { deliveryRepository } from '../repositories/delivery.repository.js';
+import { orderRepository } from '../repositories/order.repository.js';
+import { userRepository } from '../repositories/user.repository.js';
+import { ValidationError } from '../utils/errors.js';
+
+const ROLES = Object.values(USER_ROLES);
+const TYPES = [...Object.values(MOCK_TYPES), 'all'];
+
+const parseQty = (value) => {
+  if (value === undefined || value === '') return MOCKS.DEFAULT_QTY;
+  const qty = Number(value);
+  if (!Number.isInteger(qty) || qty < 1 || qty > MOCKS.MAX_QTY) {
+    throw new ValidationError(`qty tiene que ser un entero entre 1 y ${MOCKS.MAX_QTY}`);
+  }
+  return qty;
+};
+
+const pickIds = (docs) => docs.map((d) => d._id);
+
+// clientes mayormente, algun admin; los repartidores van aparte
+const randomCustomerRole = (i) => (i % 10 === 9 ? USER_ROLES.ADMIN : USER_ROLES.USER);
+
+// arma un set completo y relacionado: clientes, repartidores, pedidos y sus entregas
+const buildDataset = (qty, password) => {
+  const customers = Array.from({ length: qty }, (_, i) => generateUser({ role: randomCustomerRole(i), password }));
+  const couriers = Array.from({ length: Math.max(Math.ceil(qty / 3), 1) }, () =>
+    generateUser({ role: USER_ROLES.COURIER, password }),
+  );
+  const customerIds = pickIds(customers.filter((u) => u.role === USER_ROLES.USER));
+  const courierIds = pickIds(couriers);
+  const orders = Array.from({ length: qty }, (_, i) => generateOrder(customerIds[i % customerIds.length]));
+  const deliveries = orders.map((o) => generateDelivery(o, courierIds));
+  return { customers, couriers, orders, deliveries };
+};
+
+export const mocksService = {
+  mockUsers({ qty, role } = {}) {
+    if (role !== undefined && !ROLES.includes(role)) throw new ValidationError(`role tiene que ser: ${ROLES.join(', ')}`);
+    return Array.from({ length: parseQty(qty) }, (_, i) => generateUser({ role: role ?? randomCustomerRole(i) }));
+  },
+
+  mockCouriers({ qty } = {}) {
+    return Array.from({ length: parseQty(qty) }, () => generateUser({ role: USER_ROLES.COURIER }));
+  },
+
+  mockOrders({ qty } = {}) {
+    const { orders } = buildDataset(parseQty(qty));
+    return orders;
+  },
+
+  // pedidos con su entrega y el repartidor asignado, para ver las relaciones
+  mockDataset({ qty } = {}) {
+    return buildDataset(parseQty(qty));
+  },
+
+  async seed({ type = MOCK_TYPES.USERS, qty } = {}) {
+    if (!TYPES.includes(type)) throw new ValidationError(`type tiene que ser: ${TYPES.join(', ')}`);
+    const n = parseQty(qty);
+    const password = await bcrypt.hash(MOCKS.PASSWORD, config.bcryptRounds);
+
+    if (type === MOCK_TYPES.USERS) {
+      const users = Array.from({ length: n }, (_, i) => generateUser({ role: randomCustomerRole(i), password }));
+      return { insertados: await userRepository.insertMany(users), coleccion: 'users' };
+    }
+
+    if (type === MOCK_TYPES.COURIERS) {
+      const couriers = Array.from({ length: n }, () => generateUser({ role: USER_ROLES.COURIER, password }));
+      return { insertados: await userRepository.insertMany(couriers), coleccion: 'users (couriers)' };
+    }
+
+    if (type === MOCK_TYPES.ORDERS) {
+      // usa los clientes y repartidores que ya estan en la base
+      const [customers, couriers] = await Promise.all([
+        userRepository.getIdsByRole(USER_ROLES.USER),
+        userRepository.getIdsByRole(USER_ROLES.COURIER),
+      ]);
+      if (!customers.length || !couriers.length) {
+        throw new ValidationError('Para generar pedidos primero cargá usuarios (type=users) y repartidores (type=couriers)');
+      }
+      const customerIds = pickIds(customers);
+      const orders = Array.from({ length: n }, (_, i) => generateOrder(customerIds[i % customerIds.length]));
+      const deliveries = orders.map((o) => generateDelivery(o, pickIds(couriers)));
+      const insertados = await orderRepository.insertMany(orders);
+      const entregas = await deliveryRepository.insertMany(deliveries);
+      return { insertados, coleccion: 'orders', entregas };
+    }
+
+    // all: un set completo de una
+    const { customers, couriers, orders, deliveries } = buildDataset(n, password);
+    const users = await userRepository.insertMany([...customers, ...couriers]);
+    const insertedOrders = await orderRepository.insertMany(orders);
+    const insertedDeliveries = await deliveryRepository.insertMany(deliveries);
+    return {
+      insertados: { users, orders: insertedOrders, deliveries: insertedDeliveries },
+      coleccion: 'all',
+      password: MOCKS.PASSWORD,
+    };
+  },
+};
