@@ -1,6 +1,6 @@
-# ShipNow - Pre-entrega Módulo 2
+# ShipNow - Pre-entrega Módulo 3
 
-API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, y en esta entrega le sumé un módulo de mocking para generar datos de prueba sin cargarlos a mano.
+API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking para generar datos de prueba y, en esta entrega, un manejo de errores centralizado.
 
 ## Cómo correrlo
 
@@ -42,8 +42,9 @@ src/
   repositories/  únicas que usan Mongoose
   models/        schemas
   mocks/         generadores de datos falsos (usa faker y las constantes)
-  middlewares/   manejo de errores
-  utils/         errores y validaciones comunes
+  errors/        diccionario de errores y errores personalizados
+  middlewares/   middleware global de errores
+  utils/         validaciones comunes
 ```
 
 ## Por qué separé así Service y Repository
@@ -121,6 +122,95 @@ Si se piden pedidos sin tener usuarios o repartidores cargados, devuelve un 400 
 
 Para ver lo que se cargó: `GET /api/users`, `GET /api/orders` (filtros `status` y `priority`), `GET /api/orders/:oid` y `GET /api/deliveries` (filtro `status`).
 
+## Manejo de errores
+
+Antes cada parte respondía los errores a su manera. Ahora:
+
+1. **Los services detectan el problema** y lanzan un error del dominio, por ejemplo `UserNotFoundError`, `InvalidStateError` o `InvalidMockQuantityError` (están en `src/errors/customErrors.js`).
+2. Cada error usa un código del **diccionario** (`src/errors/errorDictionary.js`), que define su status HTTP y su mensaje por defecto.
+3. **El middleware global** (`src/middlewares/errorHandler.js`) es el único que responde al cliente. Además de los errores propios, convierte los de Mongoose (validación, id mal formado, duplicados, sin conexión) y los de Express (JSON roto, body muy grande) al mismo formato. Los controllers y las rutas no arman ninguna respuesta de error.
+
+### Estructura de la respuesta de error
+
+Todos los errores responden igual:
+
+```json
+{
+  "status": "error",
+  "error": {
+    "code": "INVALID_MOCK_QUANTITY",
+    "message": "qty no puede ser negativo",
+    "details": { "value": "-5", "min": 1, "max": 200 }
+  },
+  "method": "GET",
+  "path": "/api/mocks/users?qty=-5",
+  "timestamp": "2026-12-19T00:47:20.396Z"
+}
+```
+
+- `code`: identifica el error (sirve para manejarlo desde el front).
+- `message`: explicación para una persona.
+- `details`: solo aparece cuando hay info extra (qué campos fallaron, qué valores se aceptan, etc.).
+
+### Códigos
+
+| Código | Status | Cuándo |
+|---|---|---|
+| `VALIDATION_ERROR` | 400 | datos inválidos en el body o en los filtros |
+| `INVALID_ID` | 400 | id con formato incorrecto |
+| `INVALID_PAGINATION` | 400 | `page` o `limit` inválidos |
+| `INVALID_JSON` | 400 | body que no es JSON |
+| `INVALID_MOCK_QUANTITY` | 400 | `qty` negativo, 0, decimal, no numérico o mayor a 200 |
+| `INVALID_MOCK_TYPE` | 400 | `type` de seed que no existe |
+| `MOCK_MISSING_DEPENDENCIES` | 400 | pedir pedidos sin usuarios o repartidores cargados |
+| `ROUTE_NOT_FOUND` | 404 | ruta inexistente |
+| `USER_NOT_FOUND` / `PRODUCT_NOT_FOUND` / `ORDER_NOT_FOUND` | 404 | el recurso no existe |
+| `DUPLICATE_EMAIL` / `DUPLICATE_PRODUCT_CODE` / `DUPLICATE_KEY` | 409 | dato repetido |
+| `INVALID_STATE` | 409 | cambio de estado no permitido (ej. un pedido entregado no puede volver a pending) |
+| `PAYLOAD_TOO_LARGE` | 413 | body demasiado grande |
+| `MOCK_INSERT_FAILED` | 500 | falló la carga de mocks en MongoDB |
+| `DATABASE_UNAVAILABLE` | 503 | no hay conexión con la base |
+| `INTERNAL_ERROR` | 500 | error no esperado (en producción no muestra el detalle) |
+
+### Cómo probar los casos inválidos
+
+Con la API levantada:
+
+```bash
+# ruta inexistente -> 404 ROUTE_NOT_FOUND
+curl -i http://localhost:8080/api/nada
+
+# id mal formado -> 400 INVALID_ID
+curl -i http://localhost:8080/api/users/123
+
+# usuario que no existe -> 404 USER_NOT_FOUND
+curl -i http://localhost:8080/api/users/665f1c2b9a1e4b0012ab34cd
+
+# datos inválidos -> 400 VALIDATION_ERROR (con el detalle de cada campo)
+curl -i -X POST http://localhost:8080/api/users -H "Content-Type: application/json" -d '{"email":"x"}'
+
+# email repetido -> 409 DUPLICATE_EMAIL (crear dos veces el mismo usuario)
+
+# cambio de estado no permitido -> 409 INVALID_STATE
+# (tomar un pedido "delivered" de GET /api/orders?status=delivered)
+curl -i -X PATCH http://localhost:8080/api/orders/<id>/status -H "Content-Type: application/json" -d '{"status":"pending"}'
+```
+
+Módulo de mocks:
+
+```bash
+curl -i "http://localhost:8080/api/mocks/users?qty=-5"     # negativo        -> INVALID_MOCK_QUANTITY
+curl -i "http://localhost:8080/api/mocks/users?qty=0"      # cero            -> INVALID_MOCK_QUANTITY
+curl -i "http://localhost:8080/api/mocks/users?qty=abc"    # no numérico     -> INVALID_MOCK_QUANTITY
+curl -i "http://localhost:8080/api/mocks/users?qty=2.5"    # decimal         -> INVALID_MOCK_QUANTITY
+curl -i "http://localhost:8080/api/mocks/users?qty=9999"   # mayor al máximo -> INVALID_MOCK_QUANTITY
+curl -i "http://localhost:8080/api/mocks/users?role=jefe"  # rol inexistente -> VALIDATION_ERROR
+curl -i -X POST "http://localhost:8080/api/mocks/seed?type=gatos"            # tipo inexistente  -> INVALID_MOCK_TYPE
+curl -i -X POST "http://localhost:8080/api/mocks/seed?type=orders&qty=5"     # con la base vacía -> MOCK_MISSING_DEPENDENCIES
+```
+
+Para probar una **falla durante la carga en MongoDB**: levantar la API, apagar Mongo y llamar a `POST /api/mocks/seed?qty=5`. En vez de colgarse o tirar un error genérico, responde `500 MOCK_INSERT_FAILED` indicando qué colección falló.
+
 ## Otros endpoints
 
 | Método | Ruta | Descripción |
@@ -137,6 +227,7 @@ Para ver lo que se cargó: `GET /api/users`, `GET /api/orders` (filtros `status`
 | DELETE | `/api/users/:uid` | dar de baja (baja lógica) |
 | GET | `/api/orders` | pedidos (`?status=`, `?priority=`) |
 | GET | `/api/orders/:oid` | un pedido |
+| PATCH | `/api/orders/:oid/status` | cambiar el estado (`{ "status": "preparing" }`); solo se permiten los pasos válidos |
 | GET | `/api/deliveries` | entregas con su pedido y repartidor (`?status=`) |
 
 Ejemplo de producto:
