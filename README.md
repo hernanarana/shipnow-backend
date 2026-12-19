@@ -126,6 +126,7 @@ Con docker compose se levantan la API y MongoDB:
 
 ```bash
 docker compose up --build
+# o con la version vieja: docker-compose up --build
 ```
 
 Mongo tiene un healthcheck y la API espera a que esté listo antes de arrancar (`depends_on` con `service_healthy`). La API queda en http://localhost:8080. Para bajarlo: `docker compose down` (con `-v` borra también los volúmenes).
