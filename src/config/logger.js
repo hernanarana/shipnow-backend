@@ -29,9 +29,9 @@ const line = printf(({ timestamp: ts, level, message, stack, ...meta }) => {
 const base = combine(errors({ stack: true }), timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }));
 
 const logDir = path.resolve(config.logDir);
-fs.mkdirSync(logDir, { recursive: true });
+if (!config.isTest) fs.mkdirSync(logDir, { recursive: true });
 
-const transports = [
+const fullTransports = () => [
   // consola: en desarrollo con colores y todo el detalle
   new winston.transports.Console({
     level: config.logLevel,
@@ -59,6 +59,9 @@ const transports = [
     format: combine(base, line),
   }),
 ];
+
+// en los tests no se escribe nada: ni consola ni archivos
+const transports = config.isTest ? [new winston.transports.Console({ silent: true })] : fullTransports();
 
 export const logger = winston.createLogger({
   levels,

@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 
-dotenv.config({ quiet: true });
+// en los tests se usa .env.test, asi nunca se toca la base de desarrollo
+dotenv.config({ path: process.env.NODE_ENV === 'test' ? '.env.test' : '.env', quiet: true });
 
 // variables sin las que la app no puede arrancar
 const REQUIRED = ['PORT', 'MONGODB_URI', 'NODE_ENV'];
@@ -35,6 +36,7 @@ export const config = Object.freeze({
   nodeEnv,
   isDev: nodeEnv === 'development',
   isProd,
+  isTest: nodeEnv === 'test',
   bcryptRounds: 10,
   // en produccion se loguea desde info; en desarrollo desde debug
   logLevel: process.env.LOG_LEVEL || (isProd ? 'info' : 'debug'),
