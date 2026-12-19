@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { config } from '../config/env.config.js';
+import { logger } from '../config/logger.js';
 import { USER_ROLES } from '../constants/index.js';
 import { userRepository } from '../repositories/user.repository.js';
 import { DuplicateEmailError, UserNotFoundError, ValidationError } from '../errors/index.js';
@@ -40,13 +41,15 @@ export const userService = {
   async create(data = {}) {
     validate(data);
     if (await userRepository.getByEmail(data.email)) throw new DuplicateEmailError(data.email);
-    return userRepository.create({
+    const user = await userRepository.create({
       first_name: data.first_name,
       last_name: data.last_name,
       email: data.email,
       role: data.role ?? USER_ROLES.USER,
       password: await bcrypt.hash(data.password, config.bcryptRounds),
     });
+    logger.info(`Usuario creado: ${user.email} (${user.role})`);
+    return user;
   },
 
   async update(id, data = {}) {
@@ -65,6 +68,7 @@ export const userService = {
   async remove(id) {
     await this.getById(id);
     await userRepository.deactivate(id);
+    logger.info(`Usuario dado de baja: ${id}`);
     return { _id: id, active: false };
   },
 };

@@ -1,3 +1,4 @@
+import { logger } from '../config/logger.js';
 import { PRODUCT_CATEGORIES, PRODUCT_STATUS } from '../constants/index.js';
 import { productRepository } from '../repositories/product.repository.js';
 import { DuplicateProductCodeError, ProductNotFoundError, ValidationError } from '../errors/index.js';
@@ -50,7 +51,9 @@ export const productService = {
     validate(data);
     if (await productRepository.existsByCode(data.code)) throw new DuplicateProductCodeError(data.code);
     const stock = data.stock ?? 0;
-    return productRepository.create({ ...data, stock, status: resolveStatus(stock, data.status) });
+    const product = await productRepository.create({ ...data, stock, status: resolveStatus(stock, data.status) });
+    logger.info(`Producto creado: ${product.code} (stock ${product.stock})`);
+    return product;
   },
 
   async update(id, data = {}) {

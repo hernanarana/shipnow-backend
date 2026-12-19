@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { config } from '../config/env.config.js';
+import { logger } from '../config/logger.js';
 import { MOCKS, MOCK_TYPES, USER_ROLES } from '../constants/index.js';
 import { generateDelivery, generateOrder, generateUser } from '../mocks/generators.js';
 import { deliveryRepository } from '../repositories/delivery.repository.js';
@@ -60,39 +61,48 @@ export const mocksService = {
     if (role !== undefined && !ROLES.includes(role)) {
       throw new ValidationError(`role tiene que ser: ${ROLES.join(', ')}`, { field: 'role', value: role });
     }
-    return Array.from({ length: parseQty(qty) }, (_, i) => generateUser({ role: role ?? randomCustomerRole(i) }));
+    const n = parseQty(qty);
+    logger.debug(`Mocks: generando ${n} usuarios (sin guardar)`);
+    return Array.from({ length: n }, (_, i) => generateUser({ role: role ?? randomCustomerRole(i) }));
   },
 
   mockCouriers({ qty } = {}) {
-    return Array.from({ length: parseQty(qty) }, () => generateUser({ role: USER_ROLES.COURIER }));
+    const n = parseQty(qty);
+    logger.debug(`Mocks: generando ${n} repartidores (sin guardar)`);
+    return Array.from({ length: n }, () => generateUser({ role: USER_ROLES.COURIER }));
   },
 
   mockOrders({ qty } = {}) {
-    const { orders } = buildDataset(parseQty(qty));
-    return orders;
+    const n = parseQty(qty);
+    logger.debug(`Mocks: generando ${n} pedidos (sin guardar)`);
+    return buildDataset(n).orders;
   },
 
   // pedidos con su entrega y el repartidor asignado, para ver las relaciones
   mockDataset({ qty } = {}) {
-    return buildDataset(parseQty(qty));
+    const n = parseQty(qty);
+    logger.debug(`Mocks: generando dataset de ${n} (sin guardar)`);
+    return buildDataset(n);
   },
 
   async seed({ type = MOCK_TYPES.USERS, qty } = {}) {
     if (!TYPES.includes(type)) throw new InvalidMockTypeError(type, TYPES);
     const n = parseQty(qty);
+    logger.info(`Mocks: cargando ${n} registros de tipo "${type}" en MongoDB`);
     const password = await bcrypt.hash(MOCKS.PASSWORD, config.bcryptRounds);
 
     if (type === MOCK_TYPES.USERS) {
       const users = Array.from({ length: n }, (_, i) => generateUser({ role: randomCustomerRole(i), password }));
-      return { insertados: await safeInsert('users', () => userRepository.insertMany(users)), coleccion: 'users' };
+      const insertados = await safeInsert('users', () => userRepository.insertMany(users));
+      logger.info(`Mocks: ${insertados} usuarios insertados`);
+      return { insertados, coleccion: 'users' };
     }
 
     if (type === MOCK_TYPES.COURIERS) {
       const couriers = Array.from({ length: n }, () => generateUser({ role: USER_ROLES.COURIER, password }));
-      return {
-        insertados: await safeInsert('couriers', () => userRepository.insertMany(couriers)),
-        coleccion: 'users (couriers)',
-      };
+      const insertados = await safeInsert('couriers', () => userRepository.insertMany(couriers));
+      logger.info(`Mocks: ${insertados} repartidores insertados`);
+      return { insertados, coleccion: 'users (couriers)' };
     }
 
     if (type === MOCK_TYPES.ORDERS) {
@@ -109,6 +119,7 @@ export const mocksService = {
       const deliveries = orders.map((o) => generateDelivery(o, pickIds(couriers)));
       const insertados = await safeInsert('orders', () => orderRepository.insertMany(orders));
       const entregas = await safeInsert('deliveries', () => deliveryRepository.insertMany(deliveries));
+      logger.info(`Mocks: ${insertados} pedidos y ${entregas} entregas insertados`);
       return { insertados, coleccion: 'orders', entregas };
     }
 
@@ -117,6 +128,7 @@ export const mocksService = {
     const users = await safeInsert('users', () => userRepository.insertMany([...customers, ...couriers]));
     const insertedOrders = await safeInsert('orders', () => orderRepository.insertMany(orders));
     const insertedDeliveries = await safeInsert('deliveries', () => deliveryRepository.insertMany(deliveries));
+    logger.info(`Mocks: dataset completo insertado (${users} usuarios, ${insertedOrders} pedidos, ${insertedDeliveries} entregas)`);
     return {
       insertados: { users, orders: insertedOrders, deliveries: insertedDeliveries },
       coleccion: 'all',
