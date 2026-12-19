@@ -3,3 +3,7 @@ node_modules/
 *.log
 .DS_Store
 .vscode/
+
+# logs generados por la app (solo se sube la carpeta vacia)
+logs/*
+!logs/.gitkeep
