@@ -1,6 +1,6 @@
-# ShipNow - Pre-entrega Módulo 5
+# ShipNow - Pre-entrega Módulo 6
 
-API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado, logging con Winston y, en esta entrega, documentación con Swagger.
+API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado, logging con Winston, documentación con Swagger y, en esta entrega, tests funcionales.
 
 **Documentación interactiva: http://localhost:8080/api/docs** (con el servidor levantado)
 
@@ -51,6 +51,7 @@ src/
   errors/        diccionario de errores y errores personalizados
   middlewares/   middleware global de errores y log de cada request
   utils/         validaciones comunes
+tests/           tests funcionales (Mocha + Chai + Supertest)
 ```
 
 ## Por qué separé así Service y Repository
@@ -331,6 +332,62 @@ Schemas reutilizables: `User`, `Product`, `Order`, `OrderItem`, `Delivery`, `Suc
 - Para crear un pedido hace falta un usuario con rol `user` y productos con stock.
 - `POST /api/mocks/seed` acepta `type` y `qty` en el body o como query.
 - Cualquier ruta que no exista responde `404 ROUTE_NOT_FOUND`.
+
+## Testing
+
+### Herramientas
+
+- **Mocha**: organiza y ejecuta los tests.
+- **Chai**: las validaciones (`expect`).
+- **Supertest**: hace las peticiones HTTP directamente contra la app de Express, sin levantar el servidor ni abrir un puerto. Por eso la app (`src/app.js`) está separada del arranque (`src/server.js`).
+- **mongodb-memory-server**: levanta un MongoDB en memoria para los tests si no se configura otra base.
+
+### Cómo ejecutarlos
+
+```bash
+npm install
+npm test
+```
+
+No hace falta levantar el servidor ni tener Mongo instalado. La primera vez tarda un poco más porque descarga MongoDB para la base en memoria.
+
+### Entorno y base de datos de testing
+
+`npm test` corre con `NODE_ENV=test` y lee las variables de **`.env.test`**, no las de `.env`, así que nunca toca la base de desarrollo.
+
+| Variable (`.env.test`) | Valor | Para qué |
+|---|---|---|
+| `NODE_ENV` | `test` | activa el modo test (lo pone el script) |
+| `PORT` | `8081` | solo se usa para la URL de Swagger |
+| `MONGODB_URI` | vacío | si está vacía se usa un **MongoDB en memoria**; si se completa (ej. `mongodb://localhost:27017/shipnow_test`), el nombre de la base tiene que tener `test`, porque se borra al terminar |
+
+En modo test el logger no escribe nada (ni consola ni archivos), para que la salida de Mocha quede limpia.
+
+### Datos de prueba y limpieza
+
+- Los datos se crean dentro de cada test con helpers (`tests/helpers.js`): por ejemplo, para probar un pedido primero se crea un usuario y un producto válidos. También se usan los mocks. Nunca se usan datos cargados a mano.
+- **Antes de cada test** se vacían todas las colecciones (`beforeEach(clearDatabase)`), así ningún test depende de otro ni del orden en que corren.
+- Al terminar toda la suite se borra la base de prueba (`afterAll` en `tests/setup.js`).
+- La suite se puede correr varias veces seguidas sin borrar nada a mano.
+
+### Qué está cubierto
+
+Los tests están en `tests/`, uno por módulo:
+
+| Archivo | Cubre |
+|---|---|
+| `users.test.js` | listar (con filtros y paginación), crear, ver, editar y dar de baja usuarios |
+| `products.test.js` | listar, crear, ver, editar y borrar productos |
+| `orders.test.js` | crear pedidos (total, stock, entrega pendiente), listar, ver por id y cambiar estados (ciclo completo y cambios no permitidos) |
+| `deliveries.test.js` | listar entregas con su pedido y repartidor, filtros |
+| `mocks.test.js` | todos los endpoints de mocks, relaciones entre los datos generados y carga en la base |
+| `system.test.js` | endpoint del logger, Swagger (UI, especificación y que cada ruta documentada exista), ruta inexistente y errores con MongoDB caído |
+
+Cada test valida el status HTTP **y** la estructura del body. En los errores se valida el formato del módulo de errores: `status: "error"`, `error.code`, `error.message`, `method`, `path` y `timestamp`.
+
+Casos de error cubiertos: datos incompletos (`VALIDATION_ERROR`), id mal formado (`INVALID_ID`), recurso inexistente (`USER_NOT_FOUND`, `PRODUCT_NOT_FOUND`, `ORDER_NOT_FOUND`), duplicados (`DUPLICATE_EMAIL`, `DUPLICATE_PRODUCT_CODE`), estado inválido y falta de stock (`INVALID_STATE`), cantidades de mocks inválidas (negativa, cero, decimal, no numérica, mayor al máximo), tipo de mock inexistente, mocks sin datos previos, ruta inexistente (`ROUTE_NOT_FOUND`), JSON mal formado, y base caída (`DATABASE_UNAVAILABLE`, `MOCK_INSERT_FAILED`).
+
+**Coherencia con Swagger:** cada código de error documentado en `/api/docs` tiene al menos un test que lo comprueba (salvo `INTERNAL_ERROR`, que es para fallas inesperadas y no se puede provocar sin romper el código a propósito), y hay un test que recorre la especificación y verifica que cada ruta documentada exista.
 
 ## Otros endpoints
 
