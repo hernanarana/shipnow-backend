@@ -1,0 +1,343 @@
+import {
+  DELIVERY_STATUS,
+  MOCKS,
+  MOCK_TYPES,
+  ORDER_PRIORITY,
+  ORDER_STATUS,
+  PAGINATION,
+  PRODUCT_CATEGORIES,
+  PRODUCT_STATUS,
+  USER_ROLES,
+} from '../constants/index.js';
+import { ERRORS } from '../errors/index.js';
+
+// los enums salen de las mismas constantes que usa la API, asi la doc no se desactualiza
+
+const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
+const objectId = { type: 'string', pattern: '^[a-f\\d]{24}$', example: '665f1c2b9a1e4b0012ab34cd' };
+const date = { type: 'string', format: 'date-time' };
+
+// arma una respuesta de error con un ejemplo por cada codigo posible
+export const errorResponse = (codes, description) => {
+  const examples = Object.fromEntries(
+    codes.map((code) => [
+      code,
+      {
+        summary: ERRORS[code].message,
+        value: {
+          status: 'error',
+          error: { code, message: ERRORS[code].message },
+          method: 'GET',
+          path: '/api/...',
+          timestamp: '2026-12-19T21:00:00.000Z',
+        },
+      },
+    ]),
+  );
+  return {
+    description: description ?? codes.join(' | '),
+    content: { 'application/json': { schema: ref('ErrorResponse'), examples } },
+  };
+};
+
+// respuesta { status: 'success', payload } con el schema que corresponda
+export const successResponse = (schema, description = 'OK') => ({
+  description,
+  content: {
+    'application/json': {
+      schema: { allOf: [ref('SuccessResponse'), { type: 'object', properties: { payload: schema } }] },
+    },
+  },
+});
+
+// listados paginados: { status, docs, total, page, limit, totalPages }
+export const paginatedResponse = (itemSchema, description = 'Listado paginado') => ({
+  description,
+  content: {
+    'application/json': {
+      schema: { allOf: [ref('PaginatedResponse'), { type: 'object', properties: { docs: { type: 'array', items: itemSchema } } }] },
+    },
+  },
+});
+
+export const jsonBody = (schema, example) => ({
+  required: true,
+  content: { 'application/json': { schema, ...(example && { example }) } },
+});
+
+export const idParam = (name, description) => ({
+  name,
+  in: 'path',
+  required: true,
+  description,
+  schema: objectId,
+});
+
+export const paginationParams = [
+  { name: 'page', in: 'query', description: 'Número de página', schema: { type: 'integer', minimum: 1, default: 1 } },
+  {
+    name: 'limit',
+    in: 'query',
+    description: `Resultados por página (máximo ${PAGINATION.MAX_LIMIT}; si se pide más, se recorta)`,
+    schema: { type: 'integer', minimum: 1, default: PAGINATION.DEFAULT_LIMIT },
+  },
+];
+
+export const qtyParam = {
+  name: 'qty',
+  in: 'query',
+  description: `Cantidad a generar: entero entre 1 y ${MOCKS.MAX_QTY}. Por defecto ${MOCKS.DEFAULT_QTY}`,
+  schema: { type: 'integer', minimum: 1, maximum: MOCKS.MAX_QTY, default: MOCKS.DEFAULT_QTY },
+};
+
+// errores que puede devolver cualquier endpoint que use la base
+export const serverErrors = {
+  500: errorResponse(['INTERNAL_ERROR'], 'Error inesperado del servidor'),
+  503: errorResponse(['DATABASE_UNAVAILABLE'], 'No hay conexión con MongoDB'),
+};
+
+const address = {
+  type: 'object',
+  required: ['street', 'city', 'postalCode'],
+  properties: {
+    street: { type: 'string', example: 'Av. Siempreviva 742' },
+    city: { type: 'string', example: 'Rosario' },
+    province: { type: 'string', example: 'Santa Fe' },
+    postalCode: { type: 'string', example: '2000' },
+  },
+};
+
+export const schemas = {
+  SuccessResponse: {
+    type: 'object',
+    description: 'Formato de toda respuesta exitosa con un solo recurso',
+    required: ['status', 'payload'],
+    properties: { status: { type: 'string', enum: ['success'] }, payload: {} },
+  },
+  PaginatedResponse: {
+    type: 'object',
+    description: 'Formato de los listados',
+    properties: {
+      status: { type: 'string', enum: ['success'] },
+      docs: { type: 'array', items: {} },
+      total: { type: 'integer', example: 42 },
+      page: { type: 'integer', example: 1 },
+      limit: { type: 'integer', example: 10 },
+      totalPages: { type: 'integer', example: 5 },
+    },
+  },
+  ErrorResponse: {
+    type: 'object',
+    description: 'Formato de todos los errores (lo arma el middleware global)',
+    required: ['status', 'error', 'method', 'path', 'timestamp'],
+    properties: {
+      status: { type: 'string', enum: ['error'] },
+      error: {
+        type: 'object',
+        required: ['code', 'message'],
+        properties: {
+          code: { type: 'string', enum: Object.keys(ERRORS), example: 'USER_NOT_FOUND' },
+          message: { type: 'string', example: 'No existe un usuario con id 665f1c2b9a1e4b0012ab34cd' },
+          details: { description: 'Información extra cuando la hay (campos inválidos, valores permitidos, etc.)' },
+        },
+      },
+      method: { type: 'string', example: 'GET' },
+      path: { type: 'string', example: '/api/users/665f1c2b9a1e4b0012ab34cd' },
+      timestamp: date,
+    },
+  },
+
+  User: {
+    type: 'object',
+    properties: {
+      _id: objectId,
+      first_name: { type: 'string', example: 'Ana' },
+      last_name: { type: 'string', example: 'Pérez' },
+      email: { type: 'string', format: 'email', example: 'ana.perez@test.com' },
+      role: { type: 'string', enum: Object.values(USER_ROLES) },
+      active: { type: 'boolean', example: true },
+      createdAt: date,
+      updatedAt: date,
+    },
+  },
+  UserInput: {
+    type: 'object',
+    required: ['first_name', 'last_name', 'email', 'password'],
+    properties: {
+      first_name: { type: 'string', example: 'Ana' },
+      last_name: { type: 'string', example: 'Pérez' },
+      email: { type: 'string', format: 'email', example: 'ana.perez@test.com' },
+      password: { type: 'string', minLength: 8, example: 'secreta123' },
+      role: { type: 'string', enum: Object.values(USER_ROLES), default: USER_ROLES.USER },
+    },
+  },
+  UserUpdate: {
+    type: 'object',
+    description: 'Al menos uno de los campos',
+    properties: {
+      first_name: { type: 'string' },
+      last_name: { type: 'string' },
+      email: { type: 'string', format: 'email' },
+      password: { type: 'string', minLength: 8 },
+      role: { type: 'string', enum: Object.values(USER_ROLES) },
+    },
+  },
+
+  Product: {
+    type: 'object',
+    properties: {
+      _id: objectId,
+      title: { type: 'string', example: 'Caja mediana' },
+      description: { type: 'string' },
+      code: { type: 'string', example: 'CAJ-002' },
+      price: { type: 'number', example: 1500 },
+      stock: { type: 'integer', example: 40 },
+      weightKg: { type: 'number', example: 0.3 },
+      category: { type: 'string', enum: Object.values(PRODUCT_CATEGORIES) },
+      status: { type: 'string', enum: Object.values(PRODUCT_STATUS) },
+      createdAt: date,
+      updatedAt: date,
+    },
+  },
+  ProductInput: {
+    type: 'object',
+    required: ['title', 'code', 'price'],
+    properties: {
+      title: { type: 'string', example: 'Caja mediana' },
+      description: { type: 'string' },
+      code: { type: 'string', example: 'CAJ-002' },
+      price: { type: 'number', minimum: 0, example: 1500 },
+      stock: { type: 'integer', minimum: 0, default: 0, example: 40 },
+      weightKg: { type: 'number', minimum: 0, example: 0.3 },
+      category: { type: 'string', enum: Object.values(PRODUCT_CATEGORIES), default: PRODUCT_CATEGORIES.OTHER },
+      status: { type: 'string', enum: Object.values(PRODUCT_STATUS), description: 'Si no se manda, se calcula según el stock' },
+    },
+  },
+
+  ProductUpdate: {
+    type: 'object',
+    description: 'Al menos uno de los campos',
+    properties: {
+      title: { type: 'string' },
+      description: { type: 'string' },
+      code: { type: 'string' },
+      price: { type: 'number', minimum: 0 },
+      stock: { type: 'integer', minimum: 0 },
+      weightKg: { type: 'number', minimum: 0 },
+      category: { type: 'string', enum: Object.values(PRODUCT_CATEGORIES) },
+      status: { type: 'string', enum: Object.values(PRODUCT_STATUS) },
+    },
+  },
+
+  OrderItem: {
+    type: 'object',
+    description: 'Producto dentro de un pedido (se guarda el precio del momento)',
+    properties: {
+      product: { ...objectId, description: 'Id del producto (puede faltar en pedidos generados con mocks)' },
+      title: { type: 'string', example: 'Caja mediana' },
+      quantity: { type: 'integer', minimum: 1, example: 2 },
+      unitPrice: { type: 'number', example: 1500 },
+    },
+  },
+  OrderItemInput: {
+    type: 'object',
+    required: ['productId', 'quantity'],
+    properties: {
+      productId: objectId,
+      quantity: { type: 'integer', minimum: 1, example: 2 },
+    },
+  },
+  Address: address,
+  Order: {
+    type: 'object',
+    properties: {
+      _id: objectId,
+      code: { type: 'string', example: 'PED-3F9A1C2B' },
+      customer: { description: 'Id del cliente, o sus datos (nombre y email) en el detalle y los listados', oneOf: [objectId, ref('User')] },
+      items: { type: 'array', items: ref('OrderItem') },
+      total: { type: 'number', example: 3000 },
+      status: { type: 'string', enum: Object.values(ORDER_STATUS) },
+      priority: { type: 'string', enum: Object.values(ORDER_PRIORITY) },
+      shippingAddress: ref('Address'),
+      createdAt: date,
+      updatedAt: date,
+    },
+  },
+  OrderInput: {
+    type: 'object',
+    required: ['customerId', 'items', 'shippingAddress'],
+    properties: {
+      customerId: { ...objectId, description: `Usuario con rol "${USER_ROLES.USER}"` },
+      items: { type: 'array', minItems: 1, items: ref('OrderItemInput') },
+      priority: { type: 'string', enum: Object.values(ORDER_PRIORITY), default: ORDER_PRIORITY.NORMAL },
+      shippingAddress: ref('Address'),
+    },
+  },
+  OrderStatusInput: {
+    type: 'object',
+    required: ['status'],
+    properties: { status: { type: 'string', enum: Object.values(ORDER_STATUS), example: ORDER_STATUS.PREPARING } },
+  },
+
+  Delivery: {
+    type: 'object',
+    properties: {
+      _id: objectId,
+      order: { description: 'Pedido (en el listado viene con code, status y priority)', oneOf: [objectId, { type: 'object' }] },
+      courier: {
+        description: `Repartidor (rol "${USER_ROLES.COURIER}"). Es null mientras la entrega está "${DELIVERY_STATUS.PENDING}"`,
+        nullable: true,
+        oneOf: [objectId, ref('User')],
+      },
+      status: { type: 'string', enum: Object.values(DELIVERY_STATUS) },
+      scheduledDate: date,
+      deliveredAt: date,
+      notes: { type: 'string' },
+      createdAt: date,
+      updatedAt: date,
+    },
+  },
+
+  MockDataset: {
+    type: 'object',
+    description: 'Set completo y relacionado, sin guardar',
+    properties: {
+      customers: { type: 'array', items: ref('User') },
+      couriers: { type: 'array', items: ref('User') },
+      orders: { type: 'array', items: ref('Order') },
+      deliveries: { type: 'array', items: ref('Delivery') },
+    },
+  },
+  SeedInput: {
+    type: 'object',
+    description: 'Opcional: también se puede mandar como query (?type=users&qty=10). Si vienen los dos, gana el body',
+    properties: {
+      type: { type: 'string', enum: [...Object.values(MOCK_TYPES), 'all'], default: MOCK_TYPES.USERS },
+      qty: { type: 'integer', minimum: 1, maximum: MOCKS.MAX_QTY, default: MOCKS.DEFAULT_QTY },
+    },
+  },
+  SeedResult: {
+    type: 'object',
+    properties: {
+      insertados: {
+        description: 'Cantidad insertada. Con type=all es un objeto { users, orders, deliveries }',
+        oneOf: [{ type: 'integer', example: 10 }, { type: 'object', properties: { users: { type: 'integer' }, orders: { type: 'integer' }, deliveries: { type: 'integer' } } }],
+      },
+      coleccion: { type: 'string', enum: ['users', 'users (couriers)', 'orders', 'all'] },
+      entregas: { type: 'integer', description: 'Solo con type=orders' },
+      password: { type: 'string', description: 'Solo con type=all', example: MOCKS.PASSWORD },
+    },
+  },
+  LoggerTestResult: {
+    type: 'object',
+    properties: {
+      levels: { type: 'array', items: { type: 'string' }, example: ['debug', 'http', 'info', 'warning', 'error', 'fatal'] },
+      activeLevel: { type: 'string', example: 'debug' },
+      environment: { type: 'string', example: 'development' },
+      files: {
+        type: 'object',
+        properties: { errors: { type: 'string', example: 'logs/error.log' }, all: { type: 'string', example: 'logs/combined-AAAA-MM-DD.log' } },
+      },
+    },
+  },
+};
