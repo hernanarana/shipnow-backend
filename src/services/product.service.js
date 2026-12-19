@@ -1,6 +1,6 @@
 import { PRODUCT_CATEGORIES, PRODUCT_STATUS } from '../constants/index.js';
 import { productRepository } from '../repositories/product.repository.js';
-import { ConflictError, NotFoundError, ValidationError } from '../utils/errors.js';
+import { DuplicateProductCodeError, ProductNotFoundError, ValidationError } from '../errors/index.js';
 import { assertObjectId, isNonEmptyString, parsePagination } from '../utils/validators.js';
 
 const CATEGORIES = Object.values(PRODUCT_CATEGORIES);
@@ -42,13 +42,13 @@ export const productService = {
   async getById(id) {
     assertObjectId(id, 'pid');
     const product = await productRepository.getById(id);
-    if (!product) throw new NotFoundError('Producto', id);
+    if (!product) throw new ProductNotFoundError(id);
     return product;
   },
 
   async create(data = {}) {
     validate(data);
-    if (await productRepository.existsByCode(data.code)) throw new ConflictError(`Ya existe un producto con el código ${data.code}`);
+    if (await productRepository.existsByCode(data.code)) throw new DuplicateProductCodeError(data.code);
     const stock = data.stock ?? 0;
     return productRepository.create({ ...data, stock, status: resolveStatus(stock, data.status) });
   },
@@ -59,7 +59,7 @@ export const productService = {
     if (!Object.keys(changes).length) throw new ValidationError(`Mandá al menos uno de: ${EDITABLE.join(', ')}`);
     validate(changes, { partial: true });
     if (changes.code && (await productRepository.existsByCode(changes.code, id))) {
-      throw new ConflictError(`Ya existe un producto con el código ${changes.code}`);
+      throw new DuplicateProductCodeError(changes.code);
     }
     const stock = changes.stock ?? current.stock;
     changes.status = resolveStatus(stock, changes.status ?? current.status);

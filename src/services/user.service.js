@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import { config } from '../config/env.config.js';
 import { USER_ROLES } from '../constants/index.js';
 import { userRepository } from '../repositories/user.repository.js';
-import { ConflictError, NotFoundError, ValidationError } from '../utils/errors.js';
+import { DuplicateEmailError, UserNotFoundError, ValidationError } from '../errors/index.js';
 import { EMAIL_REGEX, assertObjectId, isNonEmptyString, parsePagination } from '../utils/validators.js';
 
 const ROLES = Object.values(USER_ROLES);
@@ -33,13 +33,13 @@ export const userService = {
   async getById(id) {
     assertObjectId(id, 'uid');
     const user = await userRepository.getById(id);
-    if (!user) throw new NotFoundError('Usuario', id);
+    if (!user) throw new UserNotFoundError(id);
     return user;
   },
 
   async create(data = {}) {
     validate(data);
-    if (await userRepository.getByEmail(data.email)) throw new ConflictError(`Ya existe un usuario con el email ${data.email}`);
+    if (await userRepository.getByEmail(data.email)) throw new DuplicateEmailError(data.email);
     return userRepository.create({
       first_name: data.first_name,
       last_name: data.last_name,
@@ -56,7 +56,7 @@ export const userService = {
     validate(changes, { partial: true });
     if (changes.email) {
       const other = await userRepository.getByEmail(changes.email);
-      if (other && String(other._id) !== id) throw new ConflictError(`Ya existe un usuario con el email ${changes.email}`);
+      if (other && String(other._id) !== id) throw new DuplicateEmailError(changes.email);
     }
     if (changes.password) changes.password = await bcrypt.hash(changes.password, config.bcryptRounds);
     return userRepository.update(id, changes);
