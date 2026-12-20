@@ -41,7 +41,7 @@ export const errorResponse = (codes, description) => {
   );
   return {
     description: description ?? codes.join(' | '),
-    content: { 'application/json': { schema: ref('ErrorResponse'), examples } },
+    content: { 'application/json': { schema: ref('Error'), examples } },
   };
 };
 
@@ -168,7 +168,7 @@ export const schemas = {
       totalPages: { type: 'integer', example: 5 },
     },
   },
-  ErrorResponse: {
+  Error: {
     type: 'object',
     description: 'Formato de todos los errores (lo arma el middleware global)',
     required: ['status', 'error', 'method', 'path', 'timestamp'],
@@ -306,7 +306,7 @@ export const schemas = {
     },
   },
   Address: address,
-  Order: {
+  Envio: {
     type: 'object',
     properties: {
       _id: objectId,
@@ -317,11 +317,16 @@ export const schemas = {
       status: { type: 'string', enum: Object.values(ORDER_STATUS) },
       priority: { type: 'string', enum: Object.values(ORDER_PRIORITY) },
       shippingAddress: ref('Address'),
+      history: { type: 'array', description: 'Recorrido de estados, del más viejo al más nuevo', items: ref('HistoryEntry') },
       createdAt: date,
       updatedAt: date,
     },
   },
-  OrderInput: {
+  HistoryEntry: {
+    type: 'object',
+    properties: { status: { type: 'string', enum: Object.values(ORDER_STATUS) }, at: date },
+  },
+  EnvioInput: {
     type: 'object',
     required: ['customerId', 'items', 'shippingAddress'],
     properties: {
@@ -331,7 +336,43 @@ export const schemas = {
       shippingAddress: ref('Address'),
     },
   },
-  OrderStatusInput: {
+  EnvioUpdate: {
+    type: 'object',
+    description: 'Solo se pueden cambiar la dirección y la prioridad, y solo mientras el envío está `pending` o `preparing`',
+    minProperties: 1,
+    properties: {
+      shippingAddress: ref('Address'),
+      priority: { type: 'string', enum: Object.values(ORDER_PRIORITY) },
+    },
+  },
+  Tracking: {
+    type: 'object',
+    description: 'Seguimiento público: no incluye datos del cliente',
+    properties: {
+      code: { type: 'string', example: 'PED-3F9A1C2B' },
+      status: { type: 'string', enum: Object.values(ORDER_STATUS) },
+      priority: { type: 'string', enum: Object.values(ORDER_PRIORITY) },
+      destinationCity: { type: 'string', example: 'Rosario' },
+      history: { type: 'array', items: ref('HistoryEntry') },
+      delivery: {
+        type: 'object',
+        nullable: true,
+        properties: {
+          status: { type: 'string', enum: Object.values(DELIVERY_STATUS) },
+          courier: { type: 'string', nullable: true, description: 'Solo el nombre del repartidor', example: 'Lucía' },
+          scheduledDate: { ...date, nullable: true },
+          deliveredAt: { ...date, nullable: true },
+        },
+      },
+      createdAt: date,
+      updatedAt: date,
+    },
+  },
+  DeletedEnvio: {
+    type: 'object',
+    properties: { _id: objectId, code: { type: 'string', example: 'PED-3F9A1C2B' } },
+  },
+  EnvioStatusInput: {
     type: 'object',
     required: ['status'],
     properties: { status: { type: 'string', enum: Object.values(ORDER_STATUS), example: ORDER_STATUS.PREPARING } },
@@ -363,7 +404,7 @@ export const schemas = {
     properties: {
       customers: { type: 'array', items: ref('User') },
       couriers: { type: 'array', items: ref('User') },
-      orders: { type: 'array', items: ref('Order') },
+      orders: { type: 'array', items: ref('Envio') },
       deliveries: { type: 'array', items: ref('Delivery') },
     },
   },
@@ -395,7 +436,7 @@ export const schemas = {
       environment: { type: 'string', example: 'development' },
       files: {
         type: 'object',
-        properties: { errors: { type: 'string', example: 'logs/error.log' }, all: { type: 'string', example: 'logs/combined-AAAA-MM-DD.log' } },
+        properties: { errors: { type: 'string', example: 'logs/error.log' }, all: { type: 'string', example: 'logs/combined.log' } },
       },
     },
   },

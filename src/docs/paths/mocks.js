@@ -39,7 +39,7 @@ export const mocksPaths = {
       summary: 'Pedidos simulados (no se guardan)',
       description: 'Pedidos con estado, prioridad, items y total calculado.',
       parameters: [qtyParam],
-      responses: { 200: arrayOf('Order', 'Pedidos generados'), 400: badQty },
+      responses: { 200: arrayOf('Envio', 'Pedidos generados'), 400: badQty },
     },
   },
   '/api/mocks/dataset': {

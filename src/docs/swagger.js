@@ -19,9 +19,9 @@ export const buildOpenApiSpec = ({ internalEndpoints = config.enableInternalEndp
     title: 'ShipNow API',
     version,
     description:
-      'API de **ShipNow** para gestionar usuarios, productos, pedidos y entregas de una empresa de envíos.\n\n' +
+      'API de **ShipNow** para gestionar usuarios, productos, envíos (pedidos) y entregas de una empresa de envíos, con seguimiento por código.\n\n' +
       '- Las respuestas exitosas vienen como `{ status: "success", payload }` y los listados como `{ status: "success", docs, total, page, limit, totalPages }`.\n' +
-      '- Todos los errores tienen el mismo formato (`ErrorResponse`) y un `code` que identifica el problema.\n' +
+      '- Todos los errores tienen el mismo formato (`Error`) y un `code` que identifica el problema.\n' +
       '- Esta versión no tiene autenticación: todos los endpoints son públicos.\n' +
       '- Cualquier ruta que no exista responde 404 `ROUTE_NOT_FOUND`.\n' +
       '- Los módulos Mocks y Logger son herramientas internas para probar el sistema; en producción están apagados (`ENABLE_INTERNAL_ENDPOINTS`).',
@@ -30,7 +30,7 @@ export const buildOpenApiSpec = ({ internalEndpoints = config.enableInternalEndp
   tags: [
     { name: 'Users', description: 'Usuarios: clientes, repartidores y administradores' },
     { name: 'Products', description: 'Productos que se pueden pedir' },
-    { name: 'Orders', description: 'Pedidos y sus cambios de estado' },
+    { name: 'Envíos', description: 'Envíos (pedidos): alta, consulta, edición, baja, cambios de estado y seguimiento por código' },
     { name: 'Deliveries', description: 'Entregas asociadas a los pedidos' },
     { name: 'Health', description: 'Estado de la API' },
     ...(internalEndpoints
