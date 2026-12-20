@@ -140,6 +140,16 @@ export const uploadErrors = {
 };
 
 export const schemas = {
+  Health: {
+    type: 'object',
+    properties: {
+      status: { type: 'string', enum: ['ok', 'degraded'] },
+      environment: { type: 'string', example: 'production' },
+      uptimeSeconds: { type: 'integer', example: 3600 },
+      timestamp: date,
+      database: { type: 'string', enum: ['connected', 'disconnected'] },
+    },
+  },
   SuccessResponse: {
     type: 'object',
     description: 'Formato de toda respuesta exitosa con un solo recurso',
