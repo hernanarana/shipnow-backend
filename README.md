@@ -1,45 +1,96 @@
-# ShipNow - Pre-entrega Módulo 8
+# ShipNow API
 
-API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado, logging con Winston, documentación con Swagger, tests funcionales, carga de archivos con Multer y, en esta entrega, preparación para producción y Docker.
+API backend de **ShipNow**, una empresa de envíos. Permite gestionar clientes y repartidores, productos, **envíos** (los pedidos que se despachan) con sus entregas, cargar documentos y comprobantes, y que cualquiera **siga su envío con un código** (`PED-XXXXXXXX`).
 
-> Para producción y Docker, ver la sección [Producción y Docker](#producción-y-docker).
+Es el proyecto final del curso de Backend: junta todo lo trabajado en las pre-entregas (arquitectura por capas, mocks, manejo de errores, logs, Swagger, tests, carga de archivos, producción y Docker) en una sola API que se puede ejecutar, probar y entender desde el repositorio.
 
-**Documentación interactiva: http://localhost:8080/api/docs** (con el servidor levantado)
+## Contenido
 
-## Cómo correrlo
+- [Tecnologías](#tecnologías)
+- [Inicio rápido](#inicio-rápido)
+- [Arquitectura](#arquitectura)
+- [Envíos y seguimiento](#envíos-y-seguimiento)
+- [Mocking](#mocking-apimocks)
+- [Manejo de errores](#manejo-de-errores)
+- [Logs](#logs-winston)
+- [Carga de archivos](#carga-de-archivos-multer)
+- [Producción y Docker](#producción-y-docker) (variables de entorno, health check, endpoints internos, Docker)
+- [Swagger](#documentación-con-swagger)
+- [Testing](#testing)
+- [Endpoints principales](#endpoints-principales)
+
+## Tecnologías
+
+| | |
+|---|---|
+| Runtime | Node.js 22 (ES modules) |
+| Framework | Express 5 |
+| Base de datos | MongoDB con Mongoose |
+| Logs | Winston |
+| Documentación | Swagger (OpenAPI 3) con swagger-ui-express |
+| Archivos | Multer |
+| Tests | Mocha, Chai, Supertest y mongodb-memory-server |
+| Datos de prueba | Faker |
+| Producción | helmet, compression, cors |
+| Contenedores | Docker y Docker Compose |
+
+## Inicio rápido
+
+### Con Docker (no hace falta instalar Node ni MongoDB)
+
+```bash
+docker compose up --build
+```
+
+Levanta MongoDB y la API en **http://localhost:8080**. La API espera a que la base esté lista (healthcheck). Después:
+
+- Swagger: **http://localhost:8080/api/docs**
+- Health check: http://localhost:8080/api/health
+- Cargar datos de prueba: `curl -X POST http://localhost:8080/api/mocks/seed -H "Content-Type: application/json" -d '{"type":"all","qty":10}'`
+
+Para bajarlo: `docker compose down` (con `-v` también borra los datos). Más detalle en [Docker](#docker).
+
+### Local (sin Docker)
 
 Hace falta Node 20 o más y una base MongoDB (local o Atlas).
 
 ```bash
 npm install
-cp .env.example .env
+cp .env.example .env      # completar MONGODB_URI, por ejemplo mongodb://localhost:27017/shipnow
+npm run dev               # con nodemon (o npm start)
 ```
 
-Completar el `.env`:
+Todas las variables están explicadas en [Variables de entorno](#variables-de-entorno). Si falta alguna obligatoria (o tiene un valor inválido), la app no arranca y avisa cuál es:
 
 ```
-PORT=8080
-MONGODB_URI=mongodb://localhost:27017/shipnow
-NODE_ENV=development
-# opcionales
-LOG_LEVEL=
-LOG_DIR=logs
-UPLOAD_DIR=uploads
-UPLOAD_MAX_MB=5
+2026-12-20 18:52:05 [fatal]   Configuración inválida, la app no arranca: Faltan variables de entorno obligatorias: MONGODB_URI. Copiá .env.example a .env y completalas.
 ```
+
+### Tests
 
 ```bash
-npm run dev    # con nodemon
-npm start      # normal
+npm test
 ```
 
-Si falta alguna de las tres variables obligatorias (o alguna tiene un valor inválido), la app no arranca y lo registra como `fatal`, por ejemplo:
+No necesitan ninguna base: usan una MongoDB en memoria que se crea y se borra sola. Ver [Testing](#testing).
+
+## Arquitectura
+
+Arquitectura por capas. Cada request recorre siempre el mismo camino:
 
 ```
-2026-12-19 18:52:05 [fatal]   Configuración inválida, la app no arranca: Faltan variables de entorno obligatorias: MONGODB_URI. Copiá .env.example a .env y completalas.
+request → router → controller → service → repository → model (Mongoose) → MongoDB
+                                         ↘ errores → middleware global de errores → respuesta JSON
 ```
 
-## Estructura
+- **router**: solo conecta la URL con el controller (y Multer donde hay archivos).
+- **controller**: lee `req`, llama al service y responde con el status code. No sabe nada de la base.
+- **service**: reglas del negocio y validaciones. Tira errores personalizados (`ValidationError`, `InvalidStateError`, etc.).
+- **repository**: el único lugar que usa Mongoose. Ningún router ni service consulta la base directamente.
+- **model**: los schemas.
+
+### Estructura de carpetas
+
 
 ```
 src/
@@ -65,6 +116,47 @@ El **repository** solo sabe cómo buscar y guardar en MongoDB. Ahí puse lo que 
 El **service** decide las reglas del negocio: valida los datos, revisa que no se repita el email o el código de producto, hashea la password y calcula el estado del producto según el stock (si queda en 0 pasa a `out_of_stock`). También decide que el listado público muestre solo productos con stock.
 
 Así, si mañana cambio de base de datos, solo toco los repositories, y las reglas del negocio quedan en un solo lugar sin mezclarse con Mongoose. El controller no sabe nada de la base: solo llama al service y responde.
+
+## Envíos y seguimiento
+
+Un **envío** es un pedido de un cliente (`/api/orders`): tiene productos, total, prioridad, dirección de entrega, estado y un **código de seguimiento** (`PED-` y 8 letras o números). Al crearlo se descuenta el stock y se crea su **entrega** (`/api/deliveries`), que es la parte del repartidor.
+
+| | Ruta | Regla |
+|---|---|---|
+| Alta | `POST /api/orders` | el cliente tiene que tener rol `user`; tiene que haber stock |
+| Consulta | `GET /api/orders`, `GET /api/orders/:oid` | listado paginado (con filtros por estado y prioridad) y detalle |
+| Edición | `PUT /api/orders/:oid` | solo dirección y prioridad, y solo si está `pending` o `preparing` |
+| Estado | `PATCH /api/orders/:oid/status` | `pending` → `preparing` → `in_transit` → `delivered` (o `cancelled` antes de salir); la entrega acompaña |
+| Baja | `DELETE /api/orders/:oid` | solo `pending` o `cancelled`; si estaba pendiente devuelve el stock |
+| Seguimiento | `GET /api/orders/tracking/:code` | público, por código |
+
+Cada cambio de estado queda guardado en el **historial** del envío (`history`), y eso es lo que muestra el seguimiento:
+
+```bash
+curl http://localhost:8080/api/orders/tracking/PED-3F9A1C2B
+```
+
+```json
+{
+  "status": "success",
+  "payload": {
+    "code": "PED-3F9A1C2B",
+    "status": "in_transit",
+    "priority": "normal",
+    "destinationCity": "Rosario",
+    "history": [
+      { "status": "pending", "at": "2026-12-18T14:02:11.000Z" },
+      { "status": "preparing", "at": "2026-12-18T19:40:05.000Z" },
+      { "status": "in_transit", "at": "2026-12-19T09:15:30.000Z" }
+    ],
+    "delivery": { "status": "in_progress", "courier": "Lucía", "scheduledDate": "2026-12-20T00:00:00.000Z", "deliveredAt": null },
+    "createdAt": "2026-12-18T14:02:11.000Z",
+    "updatedAt": "2026-12-19T09:15:30.000Z"
+  }
+}
+```
+
+El seguimiento no devuelve datos del cliente (ni nombre, ni email, ni dirección exacta, ni lo que compró) y del repartidor solo el nombre, porque cualquiera con el código lo puede consultar. El código no distingue mayúsculas.
 
 ## Mocking (`/api/mocks`)
 
@@ -263,7 +355,12 @@ El middleware global de errores (`src/middlewares/errorHandler.js`) sigue respon
 | | development | production |
 |---|---|---|
 | Nivel mínimo | `debug` (se ve todo) | `info` (no se registran `http` ni `debug`) |
-| Consola | con colores | sin colores |
+| Consola | sí, con colores | no (todo queda en los archivos) |
+| Archivos | `combined.log` y `error.log` | `combined.log` y `error.log` |
+
+En los tests (`NODE_ENV=test`) no se escribe nada, ni en consola ni en archivos.
+
+Única excepción: si la app no puede arrancar (configuración inválida o MongoDB caído), además del `fatal` en los archivos se muestra el motivo por la salida de error, para que se vea por qué no levantó (por ejemplo con `docker logs`).
 
 Se puede cambiar con `LOG_LEVEL` en el `.env`.
 
@@ -272,7 +369,7 @@ Se puede cambiar con `LOG_LEVEL` en el `.env`.
 Se guardan en la carpeta `logs/` (o la que diga `LOG_DIR`):
 
 - `logs/error.log`: **solo `error` y `fatal`**. Cuando llega a 5 MB rota y se guardan los últimos 5 archivos.
-- `logs/combined-AAAA-MM-DD.log`: todo desde el nivel activo, **un archivo por día**. Se guardan los últimos 14 días y ninguno pasa de 10 MB (con `winston-daily-rotate-file`).
+- `logs/combined.log`: **toda la actividad** desde el nivel activo. Cuando llega a 10 MB rota y se guardan los últimos 5 archivos.
 
 ### Qué se ignora en Git
 
@@ -288,7 +385,7 @@ Es un endpoint interno (no es parte del negocio) que tira un log de cada nivel. 
 
 - en la consola, los 6 niveles (en development);
 - en `logs/error.log`, solo las líneas `error` y `fatal`;
-- en `logs/combined-<fecha>.log`, todas.
+- en `logs/combined.log`, todas.
 
 Para ver los otros logs en acción: crear un pedido, llamar a `/api/mocks/users?qty=-1`, pedir una ruta que no existe, o arrancar sin `MONGODB_URI`.
 
@@ -469,7 +566,12 @@ npm test
 
 ### Docker
 
-La imagen usa `node:22-alpine`, instala solo las dependencias de producción, corre con un usuario sin permisos de root, expone el puerto **8080** y arranca con `npm start`. Tiene un `HEALTHCHECK` que consulta `/api/health`.
+El `Dockerfile` es **multi-stage**:
+
+1. `deps`: parte de `node:22-alpine` e instala solo las dependencias de producción (`npm ci --omit=dev`).
+2. `runtime`: imagen final limpia que copia de la etapa anterior únicamente `node_modules`, más `package.json` y `src/`. No lleva tests, ni `.env`, ni la caché de npm, ni las herramientas de la instalación.
+
+La imagen final corre con el usuario `node` (no root), usa `NODE_ENV=production`, expone el puerto **8080** y tiene un `HEALTHCHECK` que consulta `/api/health`.
 
 **Construir la imagen:**
 
@@ -503,11 +605,13 @@ curl -X POST http://localhost:8080/api/mocks/seed -H "Content-Type: application/
 curl "http://localhost:8080/api/orders?limit=5"
 ```
 
-Para ver los logs del contenedor: `docker logs shipnow` (o `docker compose logs api`).
+Para ver los logs: `docker exec shipnow tail -n 50 logs/combined.log` (o `docker compose exec api tail -n 50 logs/combined.log`). `docker logs` solo muestra algo si la app no pudo arrancar.
+
+**Scripts de npm** para no acordarse los comandos: `npm run docker:build`, `npm run docker:up` y `npm run docker:down`.
 
 ### Logs y uploads en Docker
 
-- Los logs se escriben en `/app/logs` dentro del contenedor y además salen por consola (`docker logs`). En el compose están en un volumen (`api-logs`) para que no se pierdan al recrear el contenedor.
+- Los logs se escriben en `/app/logs` (`combined.log` y `error.log`). En producción no salen por consola, así que se leen del volumen: `docker compose exec api tail -f logs/combined.log`. En el compose están en un volumen (`api-logs`) para que no se pierdan al recrear el contenedor.
 - Los archivos subidos van a `/app/uploads`, también en un volumen (`api-uploads`). Para un deploy real conviene un almacenamiento externo (por ejemplo S3); por eso hay límites de cantidad y tamaño.
 
 ### Qué no se sube al repo
@@ -531,7 +635,7 @@ La configuración de Swagger está separada de las rutas, en `src/docs/`:
 src/docs/
   swagger.js       info general, servidor, tags y montaje en /api/docs
   components.js    schemas reutilizables y helpers para respuestas
-  paths/           un archivo por módulo: users, products, orders, deliveries, mocks, logger
+  paths/           un archivo por módulo: users, products, orders (envíos), deliveries, health, mocks, logger
 ```
 
 En `app.js` solo se llama a `setupSwagger(app)`. Los valores permitidos (roles, estados, prioridades, códigos de error) salen de las mismas constantes y del mismo diccionario de errores que usa la API, así la documentación no queda desactualizada.
@@ -540,21 +644,24 @@ En `app.js` solo se llama a `setupSwagger(app)`. Los valores permitidos (roles, 
 
 | Tag | Endpoints |
 |---|---|
-| **Users** | listar, crear, ver, editar y dar de baja usuarios |
+| **Users** | listar, crear, ver, editar y dar de baja usuarios; subir y listar documentos |
 | **Products** | listar, crear, ver, editar y borrar productos |
-| **Orders** | listar, crear, ver y cambiar el estado de pedidos |
-| **Deliveries** | listar entregas |
-| **Mocks** | usuarios, repartidores, pedidos y dataset simulados; carga de datos de prueba (`/seed`) |
+| **Envíos** | CRUD de envíos (listar, crear, ver, editar, borrar), cambio de estado y **seguimiento por código** |
+| **Deliveries** | listar y ver entregas; subir comprobantes |
+| **Health** | health check (200 y 503) |
+| **Mocks** | usuarios, repartidores, envíos y dataset simulados; carga de datos de prueba (`/seed`) |
 | **Logger** | `/api/loggerTest`, aclarado como herramienta interna de validación, no como funcionalidad del negocio |
 
-Cada endpoint tiene método, ruta, descripción, parámetros, body (si lleva), la respuesta exitosa y cada error que puede devolver, con un ejemplo por código.
+Cada endpoint tiene método, ruta, descripción, parámetros, body (si lleva), la respuesta exitosa y cada error que puede devolver, con un ejemplo por código. Los endpoints con archivos (documentos y comprobantes) están documentados como `multipart/form-data`, así se pueden probar desde Swagger.
 
-Schemas reutilizables: `User`, `Product`, `Order`, `OrderItem`, `Delivery`, `SuccessResponse`, `PaginatedResponse`, `ErrorResponse`, además de los de entrada (`UserInput`, `ProductInput`, `OrderInput`, etc.) y los de mocks y logger.
+Schemas principales: **`Envio`** (con su historial), **`Tracking`**, **`User`**, **`Error`** (formato de todos los errores) y **`SuccessResponse`** / `PaginatedResponse` (respuestas exitosas). Además `Product`, `Delivery`, `FileMetadata`, `Health`, los de entrada (`EnvioInput`, `EnvioUpdate`, `UserInput`, etc.) y los de mocks y logger.
+
+En producción, Mocks y Logger desaparecen de la documentación porque esas rutas no se montan.
 
 ### Aclaraciones para probar
 
 - La API no tiene autenticación por ahora, así que no hay que mandar ningún token.
-- Para tener datos con los que probar: en **Mocks**, ejecutar `POST /api/mocks/seed` con `{ "type": "all", "qty": 10 }`. Después, en **Users** y **Products** se pueden copiar ids para crear pedidos.
+- Para tener datos con los que probar: en **Mocks**, ejecutar `POST /api/mocks/seed` con `{ "type": "all", "qty": 10 }`. Después, en **Users** y **Products** se pueden copiar ids para crear envíos, y en **Envíos** copiar un `code` para probar el seguimiento.
 - Para crear un pedido hace falta un usuario con rol `user` y productos con stock.
 - `POST /api/mocks/seed` acepta `type` y `qty` en el body o como query.
 - Cualquier ruta que no exista responde `404 ROUTE_NOT_FOUND`.
@@ -606,6 +713,7 @@ Los tests están en `tests/`, uno por módulo:
 |---|---|
 | `users.test.js` | listar (con filtros y paginación), crear, ver, editar y dar de baja usuarios |
 | `products.test.js` | listar, crear, ver, editar y borrar productos |
+| `shipments.test.js` | **flujo principal de un envío** (alta → edición → estados hasta entregado → seguimiento con todo el recorrido), edición y borrado (con sus reglas de estado y devolución de stock), seguimiento por código (sin datos del cliente, código inválido o inexistente) y el historial de los envíos generados con mocks |
 | `orders.test.js` | crear pedidos (total, stock, entrega pendiente), listar, ver por id y cambiar estados (ciclo completo y cambios no permitidos) |
 | `deliveries.test.js` | listar entregas con su pedido y repartidor, filtros |
 | `mocks.test.js` | todos los endpoints de mocks, relaciones entre los datos generados y carga en la base |
@@ -619,28 +727,58 @@ Casos de error cubiertos: datos incompletos (`VALIDATION_ERROR`), id mal formado
 
 **Coherencia con Swagger:** cada código de error documentado en `/api/docs` tiene al menos un test que lo comprueba (salvo `INTERNAL_ERROR`, que es para fallas inesperadas y no se puede provocar sin romper el código a propósito), y hay un test que recorre la especificación y verifica que cada ruta documentada exista.
 
-## Otros endpoints
+## Endpoints principales
+
+Todo está documentado (con ejemplos y errores) en **Swagger: `/api/docs`**. Resumen:
+
+**Envíos**
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/api/products` | productos con stock (`?all=true` para ver todos, `?category=`, `?page=`, `?limit=`) |
-| GET | `/api/products/:pid` | un producto |
-| POST | `/api/products` | crear producto |
-| PUT | `/api/products/:pid` | editar producto |
-| DELETE | `/api/products/:pid` | borrar producto |
+| GET | `/api/orders` | envíos (`?status=`, `?priority=`, `?page=`, `?limit=`) |
+| POST | `/api/orders` | crear envío (descuenta stock y crea la entrega pendiente) |
+| GET | `/api/orders/:oid` | un envío, con items e historial |
+| PUT | `/api/orders/:oid` | editar dirección y/o prioridad (solo `pending` o `preparing`) |
+| PATCH | `/api/orders/:oid/status` | cambiar el estado (`{ "status": "preparing" }`); solo los pasos válidos |
+| DELETE | `/api/orders/:oid` | borrar (solo `pending` o `cancelled`) |
+| GET | `/api/orders/tracking/:code` | seguimiento público por código |
+
+**Entregas**
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/deliveries` | entregas con su envío y repartidor (`?status=`) |
+| GET | `/api/deliveries/:did` | una entrega con sus comprobantes |
+| POST | `/api/deliveries/:did/receipts` | subir comprobante de entrega (form-data, campo `file`) |
+
+**Usuarios y productos**
+
+| Método | Ruta | Descripción |
+|---|---|---|
 | GET | `/api/users` | usuarios (`?role=`, `?page=`, `?limit=`) |
 | GET | `/api/users/:uid` | un usuario |
 | POST | `/api/users` | crear usuario |
 | PUT | `/api/users/:uid` | editar usuario |
 | DELETE | `/api/users/:uid` | dar de baja (baja lógica) |
-| GET | `/api/orders` | pedidos (`?status=`, `?priority=`) |
-| POST | `/api/orders` | crear pedido (descuenta stock y crea la entrega pendiente) |
-| GET | `/api/orders/:oid` | un pedido |
-| PATCH | `/api/orders/:oid/status` | cambiar el estado (`{ "status": "preparing" }`); solo se permiten los pasos válidos |
-| GET | `/api/deliveries` | entregas con su pedido y repartidor (`?status=`) |
-| GET | `/api/loggerTest` | prueba de todos los niveles de log |
-| GET | `/api/docs` | documentación Swagger |
+| POST | `/api/users/:uid/documents` | subir documento (form-data: `file` y `documentType`) |
+| GET | `/api/users/:uid/documents` | documentos del usuario |
+| GET | `/api/products` | productos con stock (`?all=true` para ver todos, `?category=`) |
+| GET | `/api/products/:pid` | un producto |
+| POST | `/api/products` | crear producto |
+| PUT | `/api/products/:pid` | editar producto |
+| DELETE | `/api/products/:pid` | borrar producto |
+
+**Sistema e internos**
+
+| Método | Ruta | Descripción |
+|---|---|---|
 | GET | `/api/health` | health check |
+| GET | `/api/docs` | documentación Swagger (`/api/docs.json` la especificación) |
+| GET | `/api/mocks/users` · `couriers` · `orders` · `dataset` | datos simulados, sin guardar (interno) |
+| POST | `/api/mocks/seed` | carga datos simulados en la base (interno) |
+| GET | `/api/loggerTest` | prueba de todos los niveles de log (interno) |
+
+Los internos están apagados en producción (ver [Criterio con los endpoints internos](#criterio-con-los-endpoints-internos)).
 
 Ejemplo de producto:
 
@@ -648,7 +786,7 @@ Ejemplo de producto:
 { "title": "Caja mediana", "code": "CAJ-002", "price": 1500, "stock": 40, "weightKg": 0.3, "category": "packaging" }
 ```
 
-Ejemplo de pedido (el cliente tiene que tener rol `user`):
+Ejemplo de envío (el cliente tiene que tener rol `user`):
 
 ```json
 {
