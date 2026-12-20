@@ -1,9 +1,16 @@
 import bcrypt from 'bcryptjs';
 import { config } from '../config/env.config.js';
 import { logger } from '../config/logger.js';
-import { USER_ROLES } from '../constants/index.js';
+import { DOCUMENT_TYPES, FILE_FIELD, UPLOAD_FOLDERS, USER_ROLES } from '../constants/index.js';
 import { userRepository } from '../repositories/user.repository.js';
-import { DuplicateEmailError, UserNotFoundError, ValidationError } from '../errors/index.js';
+import {
+  DuplicateEmailError,
+  FileRequiredError,
+  InvalidDocumentTypeError,
+  UserNotFoundError,
+  ValidationError,
+} from '../errors/index.js';
+import { storeFile, withUploadCleanup } from '../utils/files.js';
 import { EMAIL_REGEX, assertObjectId, isNonEmptyString, parsePagination } from '../utils/validators.js';
 
 const ROLES = Object.values(USER_ROLES);
@@ -70,5 +77,31 @@ export const userService = {
     await userRepository.deactivate(id);
     logger.info(`Usuario dado de baja: ${id}`);
     return { _id: id, active: false };
+  },
+
+  // documento de usuario: valida todo antes de mover el archivo a su carpeta final
+  async addDocument(id, file, { documentType } = {}) {
+    return withUploadCleanup(file, async () => {
+      assertObjectId(id, 'uid');
+      if (!file) throw new FileRequiredError(FILE_FIELD);
+      const types = Object.values(DOCUMENT_TYPES);
+      if (!types.includes(documentType)) throw new InvalidDocumentTypeError(documentType, types);
+
+      const user = await userRepository.getById(id);
+      if (!user) throw new UserNotFoundError(id);
+      if (documentType === DOCUMENT_TYPES.DRIVER_LICENSE && user.role !== USER_ROLES.COURIER) {
+        throw new ValidationError(`Solo los repartidores pueden cargar "${DOCUMENT_TYPES.DRIVER_LICENSE}"`, { role: user.role });
+      }
+
+      const metadata = await storeFile(file, UPLOAD_FOLDERS[documentType], documentType);
+      const updated = await userRepository.addDocument(id, metadata);
+      logger.info(`Documento ${documentType} cargado para ${user.email}: ${metadata.originalName} (${Math.round(metadata.size / 1024)} KB)`);
+      return updated;
+    });
+  },
+
+  async listDocuments(id) {
+    const user = await this.getById(id);
+    return user.documents ?? [];
   },
 };

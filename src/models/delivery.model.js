@@ -1,5 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import { DELIVERY_STATUS } from '../constants/index.js';
+import { fileSchema } from './schemas/file.schema.js';
 
 const deliverySchema = new Schema(
   {
@@ -10,6 +11,7 @@ const deliverySchema = new Schema(
     scheduledDate: { type: Date },
     deliveredAt: { type: Date },
     notes: { type: String, trim: true },
+    receipts: { type: [fileSchema], default: [] },
   },
   { timestamps: true, versionKey: false },
 );

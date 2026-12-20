@@ -6,6 +6,7 @@ class UserRepository {
     const query = { active: true, ...filter };
     const [docs, total] = await Promise.all([
       UserModel.find(query)
+        .select('-documents')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
@@ -33,6 +34,11 @@ class UserRepository {
 
   update(id, data) {
     return UserModel.findOneAndUpdate({ _id: id, active: true }, { $set: data }, { returnDocument: 'after', runValidators: true }).lean();
+  }
+
+  // agrega los metadatos del archivo al usuario y devuelve el usuario actualizado
+  addDocument(id, metadata) {
+    return UserModel.findOneAndUpdate({ _id: id, active: true }, { $push: { documents: metadata } }, { returnDocument: 'after' }).lean();
   }
 
   async insertMany(users) {

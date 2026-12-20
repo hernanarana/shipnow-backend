@@ -1,5 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import { USER_ROLES } from '../constants/index.js';
+import { fileSchema } from './schemas/file.schema.js';
 
 const userSchema = new Schema(
   {
@@ -9,6 +10,7 @@ const userSchema = new Schema(
     password: { type: String, required: true, select: false },
     role: { type: String, enum: Object.values(USER_ROLES), default: USER_ROLES.USER },
     active: { type: Boolean, default: true },
+    documents: { type: [fileSchema], default: [] },
   },
   { timestamps: true, versionKey: false },
 );
