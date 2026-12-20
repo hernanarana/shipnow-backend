@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import winston from 'winston';
-import 'winston-daily-rotate-file';
 import { config } from './env.config.js';
 
 const { combine, timestamp, errors, printf, colorize } = winston.format;
@@ -31,21 +30,14 @@ const base = combine(errors({ stack: true }), timestamp({ format: 'YYYY-MM-DD HH
 const logDir = path.resolve(config.logDir);
 if (!config.isTest) fs.mkdirSync(logDir, { recursive: true });
 
-const fullTransports = () => [
-  // consola: en desarrollo con colores y todo el detalle
-  new winston.transports.Console({
+const fileTransports = () => [
+  // actividad general: todo lo que pasa desde el nivel configurado; rota a los 10 MB y se guardan los ultimos 5
+  new winston.transports.File({
     level: config.logLevel,
-    format: config.isProd ? combine(base, line) : combine(base, colorize(), line),
-  }),
-
-  // todo lo que pasa, un archivo por dia; se guardan 14 dias y ninguno pasa de 10 MB
-  new winston.transports.DailyRotateFile({
-    level: config.logLevel,
-    dirname: logDir,
-    filename: 'combined-%DATE%.log',
-    datePattern: 'YYYY-MM-DD',
-    maxSize: '10m',
-    maxFiles: '14d',
+    filename: path.join(logDir, 'combined.log'),
+    maxsize: 10 * 1024 * 1024,
+    maxFiles: 5,
+    tailable: true,
     format: combine(base, line),
   }),
 
@@ -60,8 +52,16 @@ const fullTransports = () => [
   }),
 ];
 
+// consola solo en desarrollo, con colores; en produccion queda todo en los archivos
+const consoleTransport = () => new winston.transports.Console({ level: config.logLevel, format: combine(base, colorize(), line) });
+
 // en los tests no se escribe nada: ni consola ni archivos
-const transports = config.isTest ? [new winston.transports.Console({ silent: true })] : fullTransports();
+const buildTransports = () => {
+  if (config.isTest) return [new winston.transports.Console({ silent: true })];
+  return config.isDev ? [consoleTransport(), ...fileTransports()] : fileTransports();
+};
+
+const transports = buildTransports();
 
 export const logger = winston.createLogger({
   levels,

@@ -14,7 +14,10 @@ const start = async () => {
   try {
     assertValidEnv();
   } catch (err) {
-    logger.fatal(`Configuración inválida, la app no arranca: ${err.message}`);
+    const msg = `Configuración inválida, la app no arranca: ${err.message}`;
+    logger.fatal(msg);
+    // fuera de desarrollo el logger no escribe en consola: lo muestro igual para que se vea por que no arranco (ej. docker logs)
+    if (!config.isDev) console.error(msg);
     return exitAfterLogging(1);
   }
 
@@ -24,7 +27,9 @@ const start = async () => {
   try {
     await connectDB();
   } catch (err) {
-    logger.fatal(`No se pudo conectar a MongoDB: ${err.message}`);
+    const msg = `No se pudo conectar a MongoDB: ${err.message}`;
+    logger.fatal(msg);
+    if (!config.isDev) console.error(msg);
     return exitAfterLogging(1);
   }
 

@@ -16,7 +16,7 @@ export const loggerService = {
       levels: LEVELS,
       activeLevel: config.logLevel,
       environment: config.nodeEnv,
-      files: { errors: `${config.logDir}/error.log`, all: `${config.logDir}/combined-AAAA-MM-DD.log` },
+      files: { errors: `${config.logDir}/error.log`, all: `${config.logDir}/combined.log` },
     };
   },
 };
