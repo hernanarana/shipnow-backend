@@ -1,5 +1,15 @@
-import { USER_ROLES } from '../../constants/index.js';
-import { errorResponse, idParam, jsonBody, paginatedResponse, paginationParams, serverErrors, successResponse } from '../components.js';
+import { DOCUMENT_TYPES, FILE_FIELD, UPLOAD_FOLDERS, USER_ROLES } from '../../constants/index.js';
+import {
+  errorResponse,
+  idParam,
+  jsonBody,
+  multipartBody,
+  paginatedResponse,
+  paginationParams,
+  serverErrors,
+  successResponse,
+  uploadErrors,
+} from '../components.js';
 
 const ref = (n) => ({ $ref: `#/components/schemas/${n}` });
 const uid = idParam('uid', 'Id del usuario');
@@ -67,6 +77,43 @@ export const usersPaths = {
         400: errorResponse(['INVALID_ID']),
         404: errorResponse(['USER_NOT_FOUND']),
         ...serverErrors,
+      },
+    },
+  },
+  '/api/users/{uid}/documents': {
+    parameters: [uid],
+    get: {
+      tags: ['Users'],
+      summary: 'Listar los documentos de un usuario',
+      responses: {
+        200: successResponse({ type: 'array', items: ref('FileMetadata') }),
+        400: errorResponse(['INVALID_ID']),
+        404: errorResponse(['USER_NOT_FOUND']),
+        ...serverErrors,
+      },
+    },
+    post: {
+      tags: ['Users'],
+      summary: 'Subir un documento del usuario',
+      description:
+        `Se manda como **multipart/form-data**, con el archivo en el campo \`${FILE_FIELD}\` y el campo \`documentType\`.\n\n` +
+        `- \`${DOCUMENT_TYPES.IDENTIFICATION}\` y \`${DOCUMENT_TYPES.ADDRESS_PROOF}\` se guardan en \`uploads/${UPLOAD_FOLDERS[DOCUMENT_TYPES.IDENTIFICATION]}\`\n` +
+        `- \`${DOCUMENT_TYPES.DRIVER_LICENSE}\` (solo repartidores) se guarda en \`uploads/${UPLOAD_FOLDERS[DOCUMENT_TYPES.DRIVER_LICENSE]}\`\n\n` +
+        'En la base solo se guardan los metadatos del archivo, dentro de `documents` del usuario. Devuelve el usuario actualizado.',
+      requestBody: multipartBody(
+        { documentType: { type: 'string', enum: Object.values(DOCUMENT_TYPES), description: 'Tipo de documento' } },
+        ['documentType'],
+      ),
+      responses: {
+        201: successResponse(ref('User'), 'Documento guardado y asociado al usuario'),
+        400: errorResponse(
+          ['FILE_REQUIRED', 'UNEXPECTED_FILE_FIELD', 'INVALID_DOCUMENT_TYPE', 'INVALID_ID', 'VALIDATION_ERROR'],
+          'Falta el archivo, vino en otro campo, el tipo de documento no es válido, id mal formado, o licencia para alguien que no es repartidor',
+        ),
+        404: errorResponse(['USER_NOT_FOUND']),
+        ...uploadErrors,
+        500: errorResponse(['FILE_SAVE_FAILED', 'INTERNAL_ERROR'], 'No se pudo guardar el archivo en el servidor'),
+        503: serverErrors[503],
       },
     },
   },

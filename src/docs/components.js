@@ -1,5 +1,10 @@
+import { config } from '../config/env.config.js';
 import {
+  ALLOWED_FILE_TYPES,
   DELIVERY_STATUS,
+  DOCUMENT_TYPES,
+  FILE_FIELD,
+  RECEIPT_TYPE,
   MOCKS,
   MOCK_TYPES,
   ORDER_PRIORITY,
@@ -107,6 +112,33 @@ const address = {
   },
 };
 
+// body multipart/form-data para subir un archivo (y campos extra si hacen falta)
+export const multipartBody = (extraProperties = {}, extraRequired = []) => ({
+  required: true,
+  content: {
+    'multipart/form-data': {
+      schema: {
+        type: 'object',
+        required: [FILE_FIELD, ...extraRequired],
+        properties: {
+          [FILE_FIELD]: {
+            type: 'string',
+            format: 'binary',
+            description: `Archivo ${Object.values(ALLOWED_FILE_TYPES).flat().join(', ')} de hasta ${config.uploadMaxMb} MB. El campo se tiene que llamar "${FILE_FIELD}"`,
+          },
+          ...extraProperties,
+        },
+      },
+    },
+  },
+});
+
+// errores comunes de cualquier carga de archivos
+export const uploadErrors = {
+  413: errorResponse(['FILE_TOO_LARGE'], `El archivo supera ${config.uploadMaxMb} MB`),
+  415: errorResponse(['INVALID_FILE_TYPE'], `Tipo no permitido. Se aceptan: ${Object.keys(ALLOWED_FILE_TYPES).join(', ')}`),
+};
+
 export const schemas = {
   SuccessResponse: {
     type: 'object',
@@ -147,6 +179,21 @@ export const schemas = {
     },
   },
 
+  FileMetadata: {
+    type: 'object',
+    description: 'Datos del archivo guardados en la base (el archivo queda en la carpeta uploads/)',
+    properties: {
+      _id: objectId,
+      originalName: { type: 'string', example: 'dni-frente.pdf' },
+      fileName: { type: 'string', example: '1766242697000-a1b2c3d4e5f6.pdf', description: 'Nombre generado en el servidor' },
+      path: { type: 'string', example: 'uploads/user-documents/1766242697000-a1b2c3d4e5f6.pdf' },
+      mimeType: { type: 'string', enum: Object.keys(ALLOWED_FILE_TYPES) },
+      size: { type: 'integer', example: 52344, description: 'En bytes' },
+      documentType: { type: 'string', enum: [...Object.values(DOCUMENT_TYPES), RECEIPT_TYPE] },
+      uploadedAt: date,
+    },
+  },
+
   User: {
     type: 'object',
     properties: {
@@ -156,6 +203,7 @@ export const schemas = {
       email: { type: 'string', format: 'email', example: 'ana.perez@test.com' },
       role: { type: 'string', enum: Object.values(USER_ROLES) },
       active: { type: 'boolean', example: true },
+      documents: { type: 'array', items: ref('FileMetadata'), description: 'No viene en el listado, sí en el detalle' },
       createdAt: date,
       updatedAt: date,
     },
@@ -293,6 +341,7 @@ export const schemas = {
       scheduledDate: date,
       deliveredAt: date,
       notes: { type: 'string' },
+      receipts: { type: 'array', items: ref('FileMetadata'), description: 'Comprobantes de entrega. No vienen en el listado, sí en el detalle' },
       createdAt: date,
       updatedAt: date,
     },
