@@ -45,16 +45,38 @@ const generateItems = () =>
     category: faker.helpers.arrayElement(Object.values(PRODUCT_CATEGORIES)),
   })).map(({ category, ...item }) => item);
 
+// recorrido de estados hasta llegar al actual (cancelado puede pasar antes por preparing o no)
+const STATUS_PATH = {
+  [ORDER_STATUS.PENDING]: [ORDER_STATUS.PENDING],
+  [ORDER_STATUS.PREPARING]: [ORDER_STATUS.PENDING, ORDER_STATUS.PREPARING],
+  [ORDER_STATUS.IN_TRANSIT]: [ORDER_STATUS.PENDING, ORDER_STATUS.PREPARING, ORDER_STATUS.IN_TRANSIT],
+  [ORDER_STATUS.DELIVERED]: [ORDER_STATUS.PENDING, ORDER_STATUS.PREPARING, ORDER_STATUS.IN_TRANSIT, ORDER_STATUS.DELIVERED],
+};
+
+const generateHistory = (status, createdAt) => {
+  const path =
+    status === ORDER_STATUS.CANCELLED
+      ? [ORDER_STATUS.PENDING, ...(faker.datatype.boolean() ? [ORDER_STATUS.PREPARING] : []), ORDER_STATUS.CANCELLED]
+      : STATUS_PATH[status];
+  let at = createdAt;
+  return path.map((s, i) => {
+    if (i > 0) at = new Date(at.getTime() + faker.number.int({ min: 1, max: 30 }) * 60 * 60 * 1000);
+    return { status: s, at };
+  });
+};
+
 export const generateOrder = (customerId) => {
   const items = generateItems();
   const total = items.reduce((acc, i) => acc + i.quantity * i.unitPrice, 0);
+  const status = faker.helpers.arrayElement(Object.values(ORDER_STATUS));
+  const createdAt = faker.date.recent({ days: 20 });
   return {
     _id: newId(),
     code: `PED-${faker.string.alphanumeric({ length: 8, casing: 'upper' })}`,
     customer: customerId,
     items,
     total: Math.round(total * 100) / 100,
-    status: faker.helpers.arrayElement(Object.values(ORDER_STATUS)),
+    status,
     priority: faker.helpers.weightedArrayElement([
       { weight: 2, value: ORDER_PRIORITY.LOW },
       { weight: 5, value: ORDER_PRIORITY.NORMAL },
@@ -62,7 +84,8 @@ export const generateOrder = (customerId) => {
       { weight: 1, value: ORDER_PRIORITY.URGENT },
     ]),
     shippingAddress: generateAddress(),
-    createdAt: faker.date.recent({ days: 20 }),
+    history: generateHistory(status, createdAt),
+    createdAt,
   };
 };
 

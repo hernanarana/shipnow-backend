@@ -21,6 +21,15 @@ const addressSchema = new Schema(
   { _id: false },
 );
 
+// cada cambio de estado queda registrado, asi el tracking muestra el recorrido del envio
+const historySchema = new Schema(
+  {
+    status: { type: String, enum: Object.values(ORDER_STATUS), required: true },
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
 const orderSchema = new Schema(
   {
     code: { type: String, required: true, unique: true },
@@ -30,6 +39,7 @@ const orderSchema = new Schema(
     status: { type: String, enum: Object.values(ORDER_STATUS), default: ORDER_STATUS.PENDING, index: true },
     priority: { type: String, enum: Object.values(ORDER_PRIORITY), default: ORDER_PRIORITY.NORMAL },
     shippingAddress: { type: addressSchema, required: true },
+    history: { type: [historySchema], default: [] },
   },
   { timestamps: true, versionKey: false },
 );

@@ -3,6 +3,9 @@ import { logger } from '../config/logger.js';
 import {
   DELIVERY_STATUS,
   DELIVERY_STATUS_BY_ORDER,
+  ORDER_CODE_PATTERN,
+  ORDER_DELETABLE_STATUSES,
+  ORDER_EDITABLE_STATUSES,
   ORDER_PRIORITY,
   ORDER_STATUS,
   ORDER_TRANSITIONS,
@@ -13,6 +16,7 @@ import {
   InvalidStateError,
   OrderNotFoundError,
   ProductNotFoundError,
+  TrackingCodeNotFoundError,
   UserNotFoundError,
   ValidationError,
 } from '../errors/index.js';
@@ -45,6 +49,27 @@ const validateNewOrder = ({ customerId, items, shippingAddress, priority }) => {
   if (priority !== undefined && !PRIORITIES.includes(priority)) errors.push(`priority tiene que ser: ${PRIORITIES.join(', ')}`);
   if (customerId === undefined) errors.push('customerId es obligatorio');
   if (errors.length) throw new ValidationError('Datos de pedido inválidos', errors);
+};
+
+const isValidAddress = (a) =>
+  a && typeof a === 'object' && isNonEmptyString(a.street) && isNonEmptyString(a.city) && isNonEmptyString(a.postalCode);
+
+// en la edicion solo se aceptan la direccion y la prioridad
+const EDITABLE_FIELDS = ['shippingAddress', 'priority'];
+
+const validateOrderUpdate = (data) => {
+  const fields = Object.keys(data);
+  const errors = [];
+  if (!fields.length) errors.push(`Mandá al menos uno de estos campos: ${EDITABLE_FIELDS.join(', ')}`);
+  const notAllowed = fields.filter((f) => !EDITABLE_FIELDS.includes(f));
+  if (notAllowed.length) {
+    errors.push(`No se pueden editar: ${notAllowed.join(', ')}. Para el estado usá PATCH /api/orders/{oid}/status`);
+  }
+  if ('shippingAddress' in data && !isValidAddress(data.shippingAddress)) {
+    errors.push('shippingAddress necesita street, city y postalCode');
+  }
+  if ('priority' in data && !PRIORITIES.includes(data.priority)) errors.push(`priority tiene que ser: ${PRIORITIES.join(', ')}`);
+  if (errors.length) throw new ValidationError('Datos de edición inválidos', errors);
 };
 
 export const orderService = {
@@ -121,6 +146,7 @@ export const orderService = {
       priority: data.priority ?? ORDER_PRIORITY.NORMAL,
       status: ORDER_STATUS.PENDING,
       shippingAddress: data.shippingAddress,
+      history: [{ status: ORDER_STATUS.PENDING, at: new Date() }],
     });
     await deliveryRepository.create({ order: order._id, courier: null, status: DELIVERY_STATUS.PENDING });
 
@@ -154,5 +180,80 @@ export const orderService = {
       logger.warning(`Pedido ${order.code} salió en camino sin repartidor asignado`);
     }
     return updated;
+  },
+
+  async update(id, data = {}) {
+    const order = await this.getById(id);
+    validateOrderUpdate(data);
+    if (!ORDER_EDITABLE_STATUSES.includes(order.status)) {
+      throw new InvalidStateError(`Un envío "${order.status}" ya no se puede editar`, {
+        currentStatus: order.status,
+        editableStatuses: ORDER_EDITABLE_STATUSES,
+      });
+    }
+    const changes = {};
+    if (data.priority !== undefined) changes.priority = data.priority;
+    if (data.shippingAddress !== undefined) {
+      const { street, city, province, postalCode } = data.shippingAddress;
+      changes.shippingAddress = { street, city, postalCode, ...(province !== undefined && { province }) };
+    }
+    const updated = await orderRepository.update(id, order.status, changes);
+    if (!updated) throw new InvalidStateError('El envío cambió de estado mientras se editaba, volvé a intentar');
+    logger.info(`Pedido ${order.code} editado: ${Object.keys(changes).join(', ')}`);
+    return updated;
+  },
+
+  async remove(id) {
+    const order = await this.getById(id);
+    if (!ORDER_DELETABLE_STATUSES.includes(order.status)) {
+      throw new InvalidStateError(`Un envío "${order.status}" no se puede borrar; solo pendientes o cancelados`, {
+        currentStatus: order.status,
+        deletableStatuses: ORDER_DELETABLE_STATUSES,
+      });
+    }
+    const deleted = await orderRepository.delete(id, order.status);
+    if (!deleted) throw new InvalidStateError('El envío cambió de estado mientras se borraba, volvé a intentar');
+
+    // si no habia salido, el stock vuelve a estar disponible
+    if (order.status === ORDER_STATUS.PENDING) {
+      for (const item of order.items) {
+        if (!item.product) continue;
+        const product = await productRepository.incrementStock(item.product, item.quantity);
+        if (product?.status === PRODUCT_STATUS.OUT_OF_STOCK && product.stock > 0) {
+          await productRepository.update(product._id, { status: PRODUCT_STATUS.AVAILABLE });
+        }
+      }
+    }
+    await deliveryRepository.deleteByOrder(id);
+    logger.info(`Pedido ${order.code} borrado (estaba ${order.status})`);
+    return { _id: order._id, code: order.code };
+  },
+
+  // seguimiento publico por codigo: solo lo necesario para saber donde esta el envio, sin datos del cliente
+  async tracking(rawCode) {
+    const code = String(rawCode ?? '').trim().toUpperCase();
+    if (!ORDER_CODE_PATTERN.test(code)) {
+      throw new ValidationError('Código de seguimiento inválido, tiene que ser como PED-3F9A1C2B', { code: rawCode });
+    }
+    const order = await orderRepository.getByCode(code);
+    if (!order) throw new TrackingCodeNotFoundError(code);
+    const delivery = await deliveryRepository.getByOrderWithCourier(order._id);
+    return {
+      code: order.code,
+      status: order.status,
+      priority: order.priority,
+      destinationCity: order.shippingAddress?.city ?? null,
+      history: order.history ?? [],
+      delivery: delivery
+        ? {
+            status: delivery.status,
+            courier: delivery.courier?.first_name ?? null,
+            scheduledDate: delivery.scheduledDate ?? null,
+            deliveredAt: delivery.deliveredAt ?? null,
+          }
+        : null,
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+    };
   },
 };

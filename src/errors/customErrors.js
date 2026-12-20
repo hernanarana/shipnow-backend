@@ -44,6 +44,12 @@ export class OrderNotFoundError extends AppError {
   }
 }
 
+export class TrackingCodeNotFoundError extends AppError {
+  constructor(code) {
+    super('ORDER_NOT_FOUND', `No existe un envío con el código ${code}`);
+  }
+}
+
 export class DuplicateEmailError extends AppError {
   constructor(email) {
     super('DUPLICATE_EMAIL', `Ya existe un usuario con el email ${email}`);

@@ -48,6 +48,11 @@ class ProductRepository {
     ).lean();
   }
 
+  // devuelve stock cuando se borra un envio que todavia no salio
+  incrementStock(id, qty) {
+    return ProductModel.findByIdAndUpdate(id, { $inc: { stock: qty } }, { returnDocument: 'after' }).lean();
+  }
+
   delete(id) {
     return ProductModel.findByIdAndDelete(id).lean();
   }

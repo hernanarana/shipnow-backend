@@ -50,6 +50,15 @@ export const ORDER_TRANSITIONS = Object.freeze({
   [ORDER_STATUS.CANCELLED]: [],
 });
 
+// un envio se puede editar (direccion o prioridad) solo antes de salir
+export const ORDER_EDITABLE_STATUSES = Object.freeze([ORDER_STATUS.PENDING, ORDER_STATUS.PREPARING]);
+
+// y se puede borrar si no arranco o si ya se cancelo
+export const ORDER_DELETABLE_STATUSES = Object.freeze([ORDER_STATUS.PENDING, ORDER_STATUS.CANCELLED]);
+
+// codigo de seguimiento: PED- y 8 letras o numeros
+export const ORDER_CODE_PATTERN = /^PED-[A-Z0-9]{8}$/;
+
 // que estado de entrega corresponde a cada estado de pedido (lo uso en los mocks)
 export const DELIVERY_STATUS_BY_ORDER = Object.freeze({
   [ORDER_STATUS.PENDING]: DELIVERY_STATUS.PENDING,

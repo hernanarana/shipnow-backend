@@ -43,6 +43,14 @@ class DeliveryRepository {
     return DeliveryModel.findOneAndUpdate({ order: orderId }, { $set: { status, ...extra } }, { returnDocument: 'after' }).lean();
   }
 
+  getByOrderWithCourier(orderId) {
+    return DeliveryModel.findOne({ order: orderId }).select('status courier scheduledDate deliveredAt').populate('courier', 'first_name').lean();
+  }
+
+  deleteByOrder(orderId) {
+    return DeliveryModel.deleteOne({ order: orderId });
+  }
+
   async insertMany(deliveries) {
     const docs = await DeliveryModel.insertMany(deliveries);
     return docs.length;
