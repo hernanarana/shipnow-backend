@@ -26,8 +26,8 @@ describe('Swagger - /api/docs', () => {
     expect(res.status).to.equal(200);
     expect(res.body.openapi).to.match(/^3\./);
     expect(res.body.info).to.include({ title: 'ShipNow API' });
-    expect(res.body.tags.map((t) => t.name)).to.include.members(['Users', 'Orders', 'Deliveries', 'Mocks', 'Logger']);
-    expect(res.body.components.schemas).to.include.keys('User', 'Order', 'OrderItem', 'Delivery', 'ErrorResponse', 'SuccessResponse');
+    expect(res.body.tags.map((t) => t.name)).to.include.members(['Users', 'Envíos', 'Deliveries', 'Health', 'Mocks', 'Logger']);
+    expect(res.body.components.schemas).to.include.keys('User', 'Envio', 'OrderItem', 'Delivery', 'Error', 'SuccessResponse', 'Tracking');
   });
 
   it('cada ruta documentada existe en la API', async () => {
