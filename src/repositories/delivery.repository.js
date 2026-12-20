@@ -4,6 +4,7 @@ class DeliveryRepository {
   async getAll({ filter = {}, page = 1, limit = 10 } = {}) {
     const [docs, total] = await Promise.all([
       DeliveryModel.find(filter)
+        .select('-receipts')
         .populate('order', 'code status priority')
         .populate('courier', 'first_name last_name email role')
         .sort({ createdAt: -1 })
@@ -13,6 +14,20 @@ class DeliveryRepository {
       DeliveryModel.countDocuments(filter),
     ]);
     return { docs, total, page, limit, totalPages: Math.max(Math.ceil(total / limit), 1) };
+  }
+
+  getById(id) {
+    return DeliveryModel.findById(id)
+      .populate('order', 'code status priority')
+      .populate('courier', 'first_name last_name email role')
+      .lean();
+  }
+
+  addReceipt(id, metadata) {
+    return DeliveryModel.findByIdAndUpdate(id, { $push: { receipts: metadata } }, { returnDocument: 'after' })
+      .populate('order', 'code status priority')
+      .populate('courier', 'first_name last_name email role')
+      .lean();
   }
 
   async create(data) {

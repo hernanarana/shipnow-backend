@@ -24,7 +24,6 @@ import { assertObjectId, isNonEmptyString, parsePagination } from '../utils/vali
 
 const STATUSES = Object.values(ORDER_STATUS);
 const PRIORITIES = Object.values(ORDER_PRIORITY);
-const DELIVERY_STATUSES = Object.values(DELIVERY_STATUS);
 
 const assertIn = (value, list, field) => {
   if (!list.includes(value)) throw new ValidationError(`${field} tiene que ser: ${list.join(', ')}`, { field, value });
@@ -155,15 +154,5 @@ export const orderService = {
       logger.warning(`Pedido ${order.code} salió en camino sin repartidor asignado`);
     }
     return updated;
-  },
-
-  async listDeliveries(query = {}) {
-    const { page, limit } = parsePagination(query);
-    const filter = {};
-    if (query.status !== undefined) {
-      assertIn(query.status, DELIVERY_STATUSES, 'status');
-      filter.status = query.status;
-    }
-    return deliveryRepository.getAll({ filter, page, limit });
   },
 };

@@ -6,6 +6,4 @@ export const ordersController = {
   create: async (req, res) => res.status(201).json({ status: 'success', payload: await orderService.create(req.body) }),
   changeStatus: async (req, res) =>
     res.status(200).json({ status: 'success', payload: await orderService.changeStatus(req.params.oid, req.body) }),
-  deliveries: async (req, res) =>
-    res.status(200).json({ status: 'success', ...(await orderService.listDeliveries(req.query)) }),
 };
