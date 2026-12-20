@@ -7,3 +7,8 @@ node_modules/
 # logs generados por la app (solo se sube la carpeta vacia)
 logs/*
 !logs/.gitkeep
+
+# archivos subidos por los usuarios: nunca van al repo
+uploads/
+# carpeta temporal de uploads de los tests
+.tmp-test-uploads/

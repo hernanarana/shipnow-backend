@@ -72,6 +72,38 @@ export const MOCKS = Object.freeze({
   PASSWORD: 'coder123',
 });
 
+// tipos de documento que puede cargar un usuario
+export const DOCUMENT_TYPES = Object.freeze({
+  IDENTIFICATION: 'identification',
+  ADDRESS_PROOF: 'address_proof',
+  DRIVER_LICENSE: 'driver_license',
+});
+
+// comprobante asociado a una entrega
+export const RECEIPT_TYPE = 'delivery_receipt';
+
+// subcarpeta de uploads/ donde va cada tipo
+export const UPLOAD_FOLDERS = Object.freeze({
+  [DOCUMENT_TYPES.IDENTIFICATION]: 'user-documents',
+  [DOCUMENT_TYPES.ADDRESS_PROOF]: 'user-documents',
+  [DOCUMENT_TYPES.DRIVER_LICENSE]: 'licenses',
+  [RECEIPT_TYPE]: 'delivery-receipts',
+  TMP: 'tmp',
+});
+
+// tipos de archivo aceptados (mimetype -> extensiones validas)
+export const ALLOWED_FILE_TYPES = Object.freeze({
+  'application/pdf': ['.pdf'],
+  'image/jpeg': ['.jpg', '.jpeg'],
+  'image/png': ['.png'],
+});
+
+// nombre del campo del formulario donde tiene que venir el archivo
+export const FILE_FIELD = 'file';
+
+// estados de entrega en los que se puede adjuntar un comprobante
+export const RECEIPT_ALLOWED_STATUSES = Object.freeze([DELIVERY_STATUS.IN_PROGRESS, DELIVERY_STATUS.COMPLETED]);
+
 export const PAGINATION = Object.freeze({
   DEFAULT_LIMIT: 10,
   MAX_LIMIT: 50,

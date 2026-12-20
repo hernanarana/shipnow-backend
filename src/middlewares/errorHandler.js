@@ -1,11 +1,22 @@
 import mongoose from 'mongoose';
+import multer from 'multer';
 import { config } from '../config/env.config.js';
 import { logger } from '../config/logger.js';
-import { AppError, RouteNotFoundError } from '../errors/index.js';
+import { FILE_FIELD } from '../constants/index.js';
+import { AppError, FileTooLargeError, RouteNotFoundError, UnexpectedFileFieldError } from '../errors/index.js';
 
 // cualquier error (propio, de mongoose o de express) termina siendo un AppError
 const toAppError = (err) => {
   if (err instanceof AppError) return err;
+
+  // errores de carga de archivos que tira multer
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') return new FileTooLargeError(config.uploadMaxMb);
+    if (err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT') {
+      return new UnexpectedFileFieldError(err.field ?? 'desconocido', FILE_FIELD);
+    }
+    return new AppError('VALIDATION_ERROR', `Error en la carga del archivo: ${err.message}`, { code: err.code });
+  }
 
   if (err instanceof mongoose.Error.ValidationError) {
     const details = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));

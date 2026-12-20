@@ -80,6 +80,48 @@ export class MockDependencyError extends AppError {
   }
 }
 
+export class DeliveryNotFoundError extends AppError {
+  constructor(id) {
+    super('DELIVERY_NOT_FOUND', `No existe una entrega con id ${id}`);
+  }
+}
+
+export class FileRequiredError extends AppError {
+  constructor(field) {
+    super('FILE_REQUIRED', `Falta el archivo en el campo "${field}"`, { field });
+  }
+}
+
+export class UnexpectedFileFieldError extends AppError {
+  constructor(received, expected) {
+    super('UNEXPECTED_FILE_FIELD', `El archivo vino en el campo "${received}" y se esperaba "${expected}"`, { received, expected });
+  }
+}
+
+export class InvalidFileTypeError extends AppError {
+  constructor(mimeType, allowed) {
+    super('INVALID_FILE_TYPE', `El tipo de archivo "${mimeType}" no está permitido`, { received: mimeType, allowed });
+  }
+}
+
+export class FileTooLargeError extends AppError {
+  constructor(maxMb) {
+    super('FILE_TOO_LARGE', `El archivo supera el máximo de ${maxMb} MB`, { maxMb });
+  }
+}
+
+export class InvalidDocumentTypeError extends AppError {
+  constructor(value, allowed) {
+    super('INVALID_DOCUMENT_TYPE', `El tipo de documento "${value ?? ''}" no es válido`, { received: value ?? null, allowed });
+  }
+}
+
+export class FileSaveError extends AppError {
+  constructor(cause) {
+    super('FILE_SAVE_FAILED', undefined, { cause });
+  }
+}
+
 export class MockInsertError extends AppError {
   constructor(collection, cause) {
     super('MOCK_INSERT_FAILED', `Falló la carga de ${collection} en MongoDB`, { collection, cause });

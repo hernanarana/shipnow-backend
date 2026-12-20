@@ -41,6 +41,9 @@ export const config = Object.freeze({
   // en produccion se loguea desde info; en desarrollo desde debug
   logLevel: process.env.LOG_LEVEL || (isProd ? 'info' : 'debug'),
   logDir: process.env.LOG_DIR || 'logs',
+  // carpeta raiz de los archivos subidos y tamaño maximo por archivo
+  uploadDir: process.env.UPLOAD_DIR || 'uploads',
+  uploadMaxMb: Number(process.env.UPLOAD_MAX_MB) > 0 ? Number(process.env.UPLOAD_MAX_MB) : 5,
 });
 
 // se llama al arrancar el servidor: si falta algo, la app no arranca
