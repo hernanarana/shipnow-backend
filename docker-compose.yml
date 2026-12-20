@@ -1,0 +1,38 @@
+# levanta la API y una base MongoDB para probar el contenedor sin instalar nada
+services:
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  api:
+    build: .
+    image: shipnow-api
+    ports:
+      - "8080:8080"
+    # la API espera a que mongo este listo
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      MONGODB_URI: mongodb://mongo:27017/shipnow
+      LOG_LEVEL: info
+      PUBLIC_URL: http://localhost:8080
+      # para poder cargar datos de prueba con /api/mocks/seed; en un deploy real va en false
+      ENABLE_INTERNAL_ENDPOINTS: ${ENABLE_INTERNAL_ENDPOINTS:-true}
+    volumes:
+      - api-logs:/app/logs
+      - api-uploads:/app/uploads
+
+volumes:
+  mongo-data:
+  api-logs:
+  api-uploads:

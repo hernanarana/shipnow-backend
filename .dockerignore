@@ -1,0 +1,32 @@
+# dependencias (se instalan dentro de la imagen)
+node_modules
+
+# variables de entorno reales
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# git y CI
+.git
+.gitignore
+.github
+
+# archivos generados
+logs
+uploads
+coverage
+.nyc_output
+.tmp-test-uploads
+tmp
+*.log
+
+# lo que no hace falta para correr la API
+tests
+.mocharc.json
+README.md
+docker-compose.yml
+Dockerfile
+.dockerignore
+.vscode
+.DS_Store
