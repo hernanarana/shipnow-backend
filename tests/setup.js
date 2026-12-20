@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import mongoose from 'mongoose';
 import { config } from '../src/config/env.config.js';
 
@@ -8,6 +10,9 @@ export const mochaHooks = {
   async beforeAll() {
     this.timeout(120000);
     if (!config.isTest) throw new Error('Los tests tienen que correr con NODE_ENV=test (usá npm test)');
+    if (path.resolve(config.uploadDir) === path.resolve('uploads')) {
+      throw new Error('En los tests UPLOAD_DIR tiene que ser otra carpeta (se borra al terminar)');
+    }
 
     let uri = config.mongodbUri;
     if (uri) {
@@ -33,5 +38,7 @@ export const mochaHooks = {
       await mongoose.disconnect();
     }
     if (memoryServer) await memoryServer.stop();
+    // borra los archivos que subieron los tests
+    fs.rmSync(path.resolve(config.uploadDir), { recursive: true, force: true });
   },
 };
