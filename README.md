@@ -1,6 +1,6 @@
-# ShipNow - Pre-entrega Módulo 6
+# ShipNow - Pre-entrega Módulo 7
 
-API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado, logging con Winston, documentación con Swagger y, en esta entrega, tests funcionales.
+API de ShipNow organizada en capas (Controller → Service → Repository). Tiene usuarios, productos, pedidos y entregas, un módulo de mocking, manejo de errores centralizado, logging con Winston, documentación con Swagger, tests funcionales y, en esta entrega, carga de archivos con Multer.
 
 **Documentación interactiva: http://localhost:8080/api/docs** (con el servidor levantado)
 
@@ -22,6 +22,8 @@ NODE_ENV=development
 # opcionales
 LOG_LEVEL=
 LOG_DIR=logs
+UPLOAD_DIR=uploads
+UPLOAD_MAX_MB=5
 ```
 
 ```bash
@@ -39,7 +41,7 @@ Si falta alguna de las tres variables obligatorias (o alguna tiene un valor inv�
 
 ```
 src/
-  config/        env.config.js (lee y valida el .env), logger.js (Winston) y db.js
+  config/        env.config.js (lee y valida el .env), logger.js (Winston), multer.js y db.js
   constants/     roles, estados de producto, pedido y entrega, prioridades
   routes/        solo conectan la URL con el controller
   controllers/   manejan req/res y el status code
@@ -288,6 +290,95 @@ Es un endpoint interno (no es parte del negocio) que tira un log de cada nivel. 
 
 Para ver los otros logs en acción: crear un pedido, llamar a `/api/mocks/users?qty=-1`, pedir una ruta que no existe, o arrancar sin `MONGODB_URI`.
 
+## Carga de archivos (Multer)
+
+Se pueden subir **documentos de usuarios** y **comprobantes de entrega**. Cada archivo queda guardado en una carpeta del servidor y asociado a su entidad: en MongoDB se guardan solo sus datos, no el archivo.
+
+### Configuración
+
+Toda la configuración de Multer está en `src/config/multer.js` (los routers solo usan `uploadSingleFile`):
+
+- **Dónde:** el archivo entra primero a `uploads/tmp/`. Cuando el service valida todo (que la entidad exista, el tipo de documento, etc.), lo mueve a su carpeta final. Si algo falla, lo borra, así no quedan archivos sueltos.
+- **Nombre:** se genera uno nuevo (`fecha-aleatorio.ext`); nunca se usa el nombre que manda el cliente.
+- **Tipos aceptados:** PDF, JPG y PNG. Se valida el mimetype y que la extensión coincida.
+- **Tamaño máximo:** 5 MB por defecto (`UPLOAD_MAX_MB`).
+- **Un solo archivo** por request, en el campo `file`.
+
+### Carpetas
+
+```
+uploads/
+  user-documents/      DNI y comprobantes de domicilio
+  licenses/            licencias de conducir de repartidores
+  delivery-receipts/   comprobantes de entrega
+  tmp/                 temporal mientras se valida
+```
+
+La carpeta `uploads/` está en el `.gitignore`: los archivos subidos no van al repositorio. Se crea sola la primera vez que se sube algo. Con `UPLOAD_DIR` se puede cambiar de lugar.
+
+### Endpoints
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| POST | `/api/users/:uid/documents` | sube un documento del usuario (campos `file` y `documentType`) |
+| GET | `/api/users/:uid/documents` | lista los documentos del usuario |
+| POST | `/api/deliveries/:did/receipts` | sube un comprobante de entrega (campo `file`) |
+| GET | `/api/deliveries/:did` | ve la entrega con sus comprobantes |
+
+`documentType` puede ser `identification`, `address_proof` o `driver_license` (este último solo para repartidores). Los comprobantes se pueden subir cuando la entrega está `in_progress` o `completed`.
+
+Ejemplo con curl:
+
+```bash
+curl -X POST http://localhost:8080/api/users/<id>/documents \
+  -F "documentType=identification" \
+  -F "file=@./dni.pdf"
+```
+
+Respuesta (el usuario actualizado):
+
+```json
+{
+  "status": "success",
+  "payload": {
+    "_id": "...",
+    "email": "ana@mail.com",
+    "documents": [
+      {
+        "originalName": "dni.pdf",
+        "fileName": "1766242697000-a1b2c3d4e5f6.pdf",
+        "path": "uploads/user-documents/1766242697000-a1b2c3d4e5f6.pdf",
+        "mimeType": "application/pdf",
+        "size": 52344,
+        "documentType": "identification",
+        "uploadedAt": "2026-12-20T15:18:17.000Z"
+      }
+    ]
+  }
+}
+```
+
+### Errores
+
+Responden con el mismo formato que el resto de la API:
+
+| Código | Status | Cuándo |
+|---|---|---|
+| `FILE_REQUIRED` | 400 | no se mandó el archivo |
+| `UNEXPECTED_FILE_FIELD` | 400 | el archivo vino en otro campo que no es `file` |
+| `INVALID_DOCUMENT_TYPE` | 400 | falta `documentType` o no es uno de los permitidos |
+| `INVALID_FILE_TYPE` | 415 | tipo de archivo no permitido |
+| `FILE_TOO_LARGE` | 413 | supera el tamaño máximo |
+| `USER_NOT_FOUND` / `DELIVERY_NOT_FOUND` | 404 | la entidad no existe |
+| `INVALID_STATE` | 409 | comprobante para una entrega que todavía no salió |
+| `FILE_SAVE_FAILED` | 500 | no se pudo guardar el archivo en el servidor |
+
+### Logs
+
+Se registran: carga exitosa de un documento (`info`), comprobante asociado a una entrega (`info`), intento de subir un tipo no permitido (`warning`), errores de validación (`warning`) y fallas al guardar (`error`).
+
+En Swagger (`/api/docs`) los endpoints están documentados como `multipart/form-data`, y se pueden probar desde ahí eligiendo el archivo.
+
 ## Documentación con Swagger
 
 Con el servidor levantado (`npm run dev`), la documentación está en:
@@ -359,6 +450,8 @@ No hace falta levantar el servidor ni tener Mongo instalado. La primera vez tard
 |---|---|---|
 | `NODE_ENV` | `test` | activa el modo test (lo pone el script) |
 | `PORT` | `8081` | solo se usa para la URL de Swagger |
+| `UPLOAD_DIR` | `.tmp-test-uploads` | los archivos que suben los tests van a una carpeta aparte que se borra al terminar |
+| `UPLOAD_MAX_MB` | `1` | tamaño máximo en los tests (para probar el error de archivo grande sin subir 5 MB) |
 | `MONGODB_URI` | vacío | si está vacía se usa un **MongoDB en memoria**; si se completa (ej. `mongodb://localhost:27017/shipnow_test`), el nombre de la base tiene que tener `test`, porque se borra al terminar |
 
 En modo test el logger no escribe nada (ni consola ni archivos), para que la salida de Mocha quede limpia.
@@ -381,6 +474,7 @@ Los tests están en `tests/`, uno por módulo:
 | `orders.test.js` | crear pedidos (total, stock, entrega pendiente), listar, ver por id y cambiar estados (ciclo completo y cambios no permitidos) |
 | `deliveries.test.js` | listar entregas con su pedido y repartidor, filtros |
 | `mocks.test.js` | todos los endpoints de mocks, relaciones entre los datos generados y carga en la base |
+| `uploads.test.js` | carga de documentos y comprobantes: éxito, falta el archivo, tipo de documento inválido, tipo de archivo no permitido, archivo grande, campo equivocado, entidad inexistente, estado inválido, y que no queden archivos sueltos |
 | `system.test.js` | endpoint del logger, Swagger (UI, especificación y que cada ruta documentada exista), ruta inexistente y errores con MongoDB caído |
 
 Cada test valida el status HTTP **y** la estructura del body. En los errores se valida el formato del módulo de errores: `status: "error"`, `error.code`, `error.message`, `method`, `path` y `timestamp`.
