@@ -101,6 +101,12 @@ export const ALLOWED_FILE_TYPES = Object.freeze({
 // nombre del campo del formulario donde tiene que venir el archivo
 export const FILE_FIELD = 'file';
 
+// tope de archivos por entidad, para que uploads/ no crezca sin control
+export const UPLOAD_LIMITS = Object.freeze({
+  MAX_DOCUMENTS_PER_USER: 10,
+  MAX_RECEIPTS_PER_DELIVERY: 5,
+});
+
 // estados de entrega en los que se puede adjuntar un comprobante
 export const RECEIPT_ALLOWED_STATUSES = Object.freeze([DELIVERY_STATUS.IN_PROGRESS, DELIVERY_STATUS.COMPLETED]);
 

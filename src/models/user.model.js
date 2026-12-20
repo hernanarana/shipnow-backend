@@ -8,7 +8,7 @@ const userSchema = new Schema(
     last_name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true, select: false },
-    role: { type: String, enum: Object.values(USER_ROLES), default: USER_ROLES.USER },
+    role: { type: String, enum: Object.values(USER_ROLES), default: USER_ROLES.USER, index: true },
     active: { type: Boolean, default: true },
     documents: { type: [fileSchema], default: [] },
   },

@@ -1,11 +1,12 @@
 import bcrypt from 'bcryptjs';
 import { config } from '../config/env.config.js';
 import { logger } from '../config/logger.js';
-import { DOCUMENT_TYPES, FILE_FIELD, UPLOAD_FOLDERS, USER_ROLES } from '../constants/index.js';
+import { DOCUMENT_TYPES, FILE_FIELD, UPLOAD_FOLDERS, UPLOAD_LIMITS, USER_ROLES } from '../constants/index.js';
 import { userRepository } from '../repositories/user.repository.js';
 import {
   DuplicateEmailError,
   FileRequiredError,
+  InvalidStateError,
   InvalidDocumentTypeError,
   UserNotFoundError,
   ValidationError,
@@ -91,6 +92,12 @@ export const userService = {
       if (!user) throw new UserNotFoundError(id);
       if (documentType === DOCUMENT_TYPES.DRIVER_LICENSE && user.role !== USER_ROLES.COURIER) {
         throw new ValidationError(`Solo los repartidores pueden cargar "${DOCUMENT_TYPES.DRIVER_LICENSE}"`, { role: user.role });
+      }
+
+      if ((user.documents?.length ?? 0) >= UPLOAD_LIMITS.MAX_DOCUMENTS_PER_USER) {
+        throw new InvalidStateError(`El usuario ya tiene el máximo de ${UPLOAD_LIMITS.MAX_DOCUMENTS_PER_USER} documentos`, {
+          max: UPLOAD_LIMITS.MAX_DOCUMENTS_PER_USER,
+        });
       }
 
       const metadata = await storeFile(file, UPLOAD_FOLDERS[documentType], documentType);

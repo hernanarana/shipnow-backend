@@ -55,7 +55,7 @@ export const deliveriesPaths = {
         201: successResponse({ $ref: '#/components/schemas/Delivery' }, 'Comprobante guardado y asociado a la entrega'),
         400: errorResponse(['FILE_REQUIRED', 'UNEXPECTED_FILE_FIELD', 'INVALID_ID'], 'Falta el archivo, vino en otro campo o el id está mal formado'),
         404: errorResponse(['DELIVERY_NOT_FOUND']),
-        409: errorResponse(['INVALID_STATE'], 'La entrega todavía no salió (pending/assigned) o falló'),
+        409: errorResponse(['INVALID_STATE'], 'La entrega todavía no salió (pending/assigned), falló, o ya tiene el máximo de comprobantes'),
         ...uploadErrors,
         500: errorResponse(['FILE_SAVE_FAILED', 'INTERNAL_ERROR'], 'No se pudo guardar el archivo en el servidor'),
         503: serverErrors[503],

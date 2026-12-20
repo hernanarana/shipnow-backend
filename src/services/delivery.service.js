@@ -1,5 +1,12 @@
 import { logger } from '../config/logger.js';
-import { DELIVERY_STATUS, FILE_FIELD, RECEIPT_ALLOWED_STATUSES, RECEIPT_TYPE, UPLOAD_FOLDERS } from '../constants/index.js';
+import {
+  DELIVERY_STATUS,
+  FILE_FIELD,
+  RECEIPT_ALLOWED_STATUSES,
+  RECEIPT_TYPE,
+  UPLOAD_FOLDERS,
+  UPLOAD_LIMITS,
+} from '../constants/index.js';
 import { DeliveryNotFoundError, FileRequiredError, InvalidStateError, ValidationError } from '../errors/index.js';
 import { deliveryRepository } from '../repositories/delivery.repository.js';
 import { storeFile, withUploadCleanup } from '../utils/files.js';
@@ -38,6 +45,12 @@ export const deliveryService = {
         throw new InvalidStateError(`No se puede adjuntar un comprobante a una entrega "${delivery.status}"`, {
           currentStatus: delivery.status,
           allowed: RECEIPT_ALLOWED_STATUSES,
+        });
+      }
+
+      if ((delivery.receipts?.length ?? 0) >= UPLOAD_LIMITS.MAX_RECEIPTS_PER_DELIVERY) {
+        throw new InvalidStateError(`La entrega ya tiene el máximo de ${UPLOAD_LIMITS.MAX_RECEIPTS_PER_DELIVERY} comprobantes`, {
+          max: UPLOAD_LIMITS.MAX_RECEIPTS_PER_DELIVERY,
         });
       }
 

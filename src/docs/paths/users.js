@@ -111,6 +111,7 @@ export const usersPaths = {
           'Falta el archivo, vino en otro campo, el tipo de documento no es válido, id mal formado, o licencia para alguien que no es repartidor',
         ),
         404: errorResponse(['USER_NOT_FOUND']),
+        409: errorResponse(['INVALID_STATE'], 'El usuario ya tiene el máximo de documentos permitidos'),
         ...uploadErrors,
         500: errorResponse(['FILE_SAVE_FAILED', 'INTERNAL_ERROR'], 'No se pudo guardar el archivo en el servidor'),
         503: serverErrors[503],
